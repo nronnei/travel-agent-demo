@@ -118,6 +118,14 @@ If the namespace has egress policies, allow:
   collector on its OTLP/HTTP port (4318);
 - the LLM backends to reach their provider over HTTPS (`api.anthropic.com`),
   and the API to reach `api.tavily.com`.
+- the in-chart Inkeep API (`app.kubernetes.io/component: inkeep-api`) to
+  reach `api.pwnedpasswords.com` over HTTPS. Its `migrate` init container
+  checks the manage UI's admin password against Have I Been Pwned. Without
+  this egress, the check fails and the pod never starts.
+
+Doltgres (Inkeep's manage DB) also tries to send usage events to DoltHub.
+Blocking that is fine: nothing depends on it, and the only symptom is dropped
+HTTPS connections from the Doltgres pod.
 
 Everything else stays inside the namespace. If the collector can't export,
 nothing fails for users: telemetry is dropped, and the collector's logs say
