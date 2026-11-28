@@ -11,15 +11,15 @@ the next deploy overwrites UI edits.
 Per chat backend (Inkeep, Parlant, LangGraph), over the selected time range, for the
 environment picked in **Environment** (`$ns`: `travel-agent` or `travel-agent-dev`):
 
-| Panel                                                        | Source                                                                           |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| Cost by backend (table, one row per backend, zeros included) | uncached input, cache read, cache write, output tokens; Tavily credits, searches |
-| Tokens by backend and model (table)                          | the same four token types, one row per backend and model                         |
-| Tokens by backend and type                                   | the same four token types, stacked per backend                                   |
-| Tokens over time by backend and model                        | `travel_agent_llm_tokens` by `gen_ai_response_model`                             |
-| Tavily credits over time                                     | `travel_agent_search_credits_total` (a lower bound)                              |
-| Searches by backend and outcome                              | `travel_agent_search_requests_total`                                             |
-| Search cache hit ratio                                       | cached ÷ (ok + cached)                                                           |
+| Panel                                                        | Source                                                                                       |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Cost by backend (table, one row per backend, zeros included) | Input: total / uncached / cache read / cache write, Output; Tavily credits, searches         |
+| Tokens by backend and model (table)                          | the same token columns, one row per backend and model                                        |
+| Tokens by backend and type                                   | the three input parts and output, stacked per backend (no total: it would count input twice) |
+| Tokens over time by backend and model                        | `travel_agent_llm_tokens` by `gen_ai_response_model`                                         |
+| Tavily credits over time                                     | `travel_agent_search_credits_total` (a lower bound)                                          |
+| Searches by backend and outcome                              | `travel_agent_search_requests_total`                                                         |
+| Search cache hit ratio                                       | cached ÷ (ok + cached)                                                                       |
 
 Units are tokens and credits; there are no USD figures.
 

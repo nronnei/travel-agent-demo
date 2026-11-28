@@ -73,8 +73,20 @@
     {
       "type": "table",
       "title": "Cost by backend (selected range)",
-      "description": "One row per backend, zeros included. Input split the way it's billed: uncached, cache read, cache write. Tokens approximate; credits a lower bound.",
+      "description": "One row per backend, zeros included. Input: total is every input token the model read. It is split into uncached (full price), cache read (reused from a recent call, much cheaper) and cache write (stored for the next call, a little dearer than uncached). Output is billed separately. Tokens approximate; credits a lower bound.",
       "targets": [
+        {
+          "refId": "G",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "(sum by (backend) (label_replace(increase(travel_agent_llm_tokens{job=~\"$ns/.*\", gen_ai_token_type=\"input\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))) or on (backend) (label_replace(vector(0), \"backend\", \"inkeep\", \"\", \"\") or label_replace(vector(0), \"backend\", \"parlant\", \"\", \"\") or label_replace(vector(0), \"backend\", \"langgraph\", \"\", \"\"))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
         {
           "refId": "A",
           "datasource": {
@@ -161,21 +173,23 @@
             },
             "renameByName": {
               "backend": "Backend",
-              "Value #A": "Uncached input",
-              "Value #E": "Cache read",
-              "Value #F": "Cache write",
+              "Value #A": "Input: uncached",
+              "Value #E": "Input: cache read",
+              "Value #F": "Input: cache write",
               "Value #B": "Output",
               "Value #C": "Tavily credits",
-              "Value #D": "Searches"
+              "Value #D": "Searches",
+              "Value #G": "Input: total"
             },
             "indexByName": {
               "Backend": 0,
-              "Value #A": 1,
-              "Value #E": 2,
-              "Value #F": 3,
-              "Value #B": 4,
-              "Value #C": 5,
-              "Value #D": 6
+              "Value #G": 1,
+              "Value #A": 2,
+              "Value #E": 3,
+              "Value #F": 4,
+              "Value #B": 5,
+              "Value #C": 6,
+              "Value #D": 7
             }
           }
         }
@@ -210,8 +224,20 @@
     {
       "type": "table",
       "title": "Tokens by backend and model (selected range)",
-      "description": "One row per backend and model, with input split the way it's billed. Rows appear once a model has been used in the range.",
+      "description": "One row per backend and model; rows appear once a model has been used in the range. Input: total is every input token the model read. It is split into uncached (full price), cache read (reused from a recent call, much cheaper) and cache write (stored for the next call, a little dearer than uncached). Output is billed separately.",
       "targets": [
+        {
+          "refId": "G",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum by (backend, gen_ai_response_model) (label_replace(increase(travel_agent_llm_tokens{job=~\"$ns/.*\", gen_ai_token_type=\"input\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
         {
           "refId": "A",
           "datasource": {
@@ -275,18 +301,20 @@
             "renameByName": {
               "backend": "Backend",
               "gen_ai_response_model": "Model",
-              "Value #A": "Uncached input",
-              "Value #E": "Cache read",
-              "Value #F": "Cache write",
-              "Value #B": "Output"
+              "Value #A": "Input: uncached",
+              "Value #E": "Input: cache read",
+              "Value #F": "Input: cache write",
+              "Value #B": "Output",
+              "Value #G": "Input: total"
             },
             "indexByName": {
               "Backend": 0,
               "Model": 1,
-              "Value #A": 2,
-              "Value #E": 3,
-              "Value #F": 4,
-              "Value #B": 5
+              "Value #G": 2,
+              "Value #A": 3,
+              "Value #E": 4,
+              "Value #F": 5,
+              "Value #B": 6
             }
           }
         }
@@ -343,6 +371,17 @@
             "rowField": "backend",
             "valueField": "Value"
           }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "uncached": "Input: uncached",
+              "cache_read": "Input: cache read",
+              "cache_write": "Input: cache write",
+              "output": "Output"
+            }
+          }
         }
       ],
       "fieldConfig": {
@@ -370,7 +409,7 @@
         "type": "prometheus",
         "uid": "${ds}"
       },
-      "description": "Uncached input, cache read, cache write and output, stacked per backend."
+      "description": "Stacked per backend: the three input parts (they add up to the total input) and output. Input: total is every input token the model read. It is split into uncached (full price), cache read (reused from a recent call, much cheaper) and cache write (stored for the next call, a little dearer than uncached). Output is billed separately."
     },
     {
       "type": "timeseries",
