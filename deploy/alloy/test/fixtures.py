@@ -31,27 +31,29 @@ def resource(service, scopes):
     }
 
 
+cache = lambda read, write: {"gen_ai.usage.cache_read.input_tokens": read, "gen_ai.usage.cache_write.input_tokens": write}
 usage = lambda i, o, model: {"gen_ai.usage.input_tokens": i, "gen_ai.usage.output_tokens": o, "gen_ai.response.model": model}
 body = {
     "resourceSpans": [
         resource("travel-agent-langgraph", [
-            # 11 input + 100 cache read + 7 cache write, already summed by the SDK.
-            ("com.anthropic.sdk.typescript", [span("anthropic.messages.create", {**usage(118, 5, "claude-sonnet-5-5"), "gen_ai.provider.name": "anthropic", "gen_ai.usage.cache_read.input_tokens": 100}, 1)]),
-            # A platform client (scope suffix) counts too.
+            # 11 uncached + 100 cache read + 7 cache write, already summed by the SDK.
+            ("com.anthropic.sdk.typescript", [span("anthropic.messages.create", {**usage(118, 5, "claude-sonnet-5-5"), "gen_ai.provider.name": "anthropic", **cache(100, 7)}, 1)]),
+            # A platform client (scope suffix) counts too. No cache attributes: all uncached.
             ("com.anthropic.sdk.typescript.bedrock", [span("anthropic.messages.create", {**usage(10, 2, "claude-sonnet-5-5"), "gen_ai.provider.name": "anthropic"}, 2)]),
             # Not LLM usage: ignored.
             ("@opentelemetry/instrumentation-http", [span("POST", {"http.response.status_code": 200}, 3)]),
         ]),
         resource("travel-agent-parlant", [
             ("com.anthropic.sdk.python", [
-                span("anthropic.messages.create", {**usage(4013, 88, "claude-haiku-5-5"), "gen_ai.provider.name": "anthropic"}, 4),
+                span("anthropic.messages.create", {**usage(4013, 88, "claude-haiku-5-5"), "gen_ai.provider.name": "anthropic", **cache(0, 3000)}, 4),
                 # count_tokens carries its own attribute, not gen_ai.usage.*: ignored.
                 span("anthropic.messages.count_tokens", {"anthropic.message.count_tokens.input_tokens": 5000}, 5),
             ]),
         ]),
         resource("travel-agent-inkeep", [
             ("ai", [
-                span("ai.streamText.doStream", {**usage(10311, 118, "claude-haiku-5-5"), "gen_ai.system": "anthropic.messages"}, 6),
+                # The AI SDK names cache writes cache_creation; the transform copies it to cache_write.
+                span("ai.streamText.doStream", {**usage(10311, 118, "claude-haiku-5-5"), "gen_ai.system": "anthropic.messages", "gen_ai.usage.cache_read.input_tokens": 10085, "gen_ai.usage.cache_creation.input_tokens": 200}, 6),
                 # The outer span of the same call: no gen_ai.usage.*, ignored.
                 span("ai.streamText", {"ai.usage.inputTokens": 10311}, 7),
             ]),

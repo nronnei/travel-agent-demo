@@ -11,14 +11,15 @@ the next deploy overwrites UI edits.
 Per chat backend (Inkeep, Parlant, LangGraph), over the selected time range, for the
 environment picked in **Environment** (`$ns`: `travel-agent` or `travel-agent-dev`):
 
-| Panel                                                        | Source                                               |
-| ------------------------------------------------------------ | ---------------------------------------------------- |
-| Cost by backend (table, one row per backend, zeros included) | input/output tokens, Tavily credits, searches        |
-| Tokens by backend and type                                   | `travel_agent_llm_tokens`                            |
-| Tokens over time by backend and model                        | `travel_agent_llm_tokens` by `gen_ai_response_model` |
-| Tavily credits over time                                     | `travel_agent_search_credits_total` (a lower bound)  |
-| Searches by backend and outcome                              | `travel_agent_search_requests_total`                 |
-| Search cache hit ratio                                       | cached ÷ (ok + cached)                               |
+| Panel                                                        | Source                                                                           |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Cost by backend (table, one row per backend, zeros included) | uncached input, cache read, cache write, output tokens; Tavily credits, searches |
+| Tokens by backend and model (table)                          | the same four token types, one row per backend and model                         |
+| Tokens by backend and type                                   | the same four token types, stacked per backend                                   |
+| Tokens over time by backend and model                        | `travel_agent_llm_tokens` by `gen_ai_response_model`                             |
+| Tavily credits over time                                     | `travel_agent_search_credits_total` (a lower bound)                              |
+| Searches by backend and outcome                              | `travel_agent_search_requests_total`                                             |
+| Search cache hit ratio                                       | cached ÷ (ok + cached)                                                           |
 
 Units are tokens and credits; there are no USD figures.
 
@@ -30,6 +31,10 @@ Units are tokens and credits; there are no USD figures.
   backends' `gen_ai` spans. `input` includes cache reads and writes. It lands in
   Prometheus without a `_total` suffix (the collector's sums aren't marked monotonic);
   `increase()` works on it.
+- **`travel_agent_llm_input_tokens`** (same labels; `gen_ai_token_type` =
+  `uncached`|`cache_read`|`cache_write`) is the same input split the way it's billed:
+  the three add up to `travel_agent_llm_tokens`' `input`. Don't sum the two metrics
+  together. A source that reports no cache attributes counts as all uncached.
 - **`travel_agent_search_requests_total`** (`client`, `outcome`) and
   **`travel_agent_search_credits_total`** (`client`) come from the API
   (`apps/api/src/search/search.metrics.ts`); `job` = `<ns>/travel-agent-api`.

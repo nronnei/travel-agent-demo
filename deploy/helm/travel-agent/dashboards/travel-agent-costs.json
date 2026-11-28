@@ -1,10 +1,7 @@
 {
   "title": "Travel agent: cost by backend",
   "uid": "travel-agent-costs",
-  "tags": [
-    "travel-agent",
-    "cost"
-  ],
+  "tags": ["travel-agent", "cost"],
   "schemaVersion": 39,
   "version": 1,
   "editable": true,
@@ -59,7 +56,7 @@
       "title": "How to read this",
       "options": {
         "mode": "markdown",
-        "content": "Cost per chat backend in **tokens and Tavily credits** (no USD). Pick the environment with **ns**.\n\n- **LLM tokens** come from the project Alloy's token rule over each backend's `gen_ai` spans; *input* includes cache reads and writes. Totals are approximate: Prometheus' `increase()` extrapolates at the range edges, and a brand-new series loses its first data point.\n- **Tavily credits** are what Tavily reports per search: a **lower bound** (timed-out calls may still be billed). Cross-check in Tavily's dashboard, filtered by project `travel-agent-<backend>`.\n- Search **limits are shared** across backends, so a `limited` outcome during a comparison is a stack limit, not a framework failure.\n- Traces: [Tempo, this namespace](/explore?left=%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22queryType%22:%22traceql%22,%22query%22:%22%7Bresource.service.namespace%3D%5C%22$ns%5C%22%7D%22%7D%5D%7D).\n\nHow each backend is measured: `docs/agent-frameworks.md`, \"Cost\"."
+        "content": "Cost per chat backend in **tokens and Tavily credits** (no USD). Pick the environment with **ns**.\n\n- **LLM tokens** come from the project Alloy's token rule over each backend's `gen_ai` spans; input is split the way it's billed: **uncached**, **cache read** and **cache write**, which add up to the total input; each is billed at its own rate. Totals are approximate: Prometheus' `increase()` extrapolates at the range edges, and a brand-new series loses its first data point.\n- **Tavily credits** are what Tavily reports per search: a **lower bound** (timed-out calls may still be billed). Cross-check in Tavily's dashboard, filtered by project `travel-agent-<backend>`.\n- Search **limits are shared** across backends, so a `limited` outcome during a comparison is a stack limit, not a framework failure.\n- Traces: [Tempo, this namespace](/explore?left=%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22queryType%22:%22traceql%22,%22query%22:%22%7Bresource.service.namespace%3D%5C%22$ns%5C%22%7D%22%7D%5D%7D).\n\nHow each backend is measured: `docs/agent-frameworks.md`, \"Cost\"."
       },
       "id": 1,
       "gridPos": {
@@ -76,7 +73,7 @@
     {
       "type": "table",
       "title": "Cost by backend (selected range)",
-      "description": "One row per backend, zeros included. Tokens approximate; credits a lower bound.",
+      "description": "One row per backend, zeros included. Input split the way it's billed: uncached, cache read, cache write. Tokens approximate; credits a lower bound.",
       "targets": [
         {
           "refId": "A",
@@ -84,7 +81,31 @@
             "type": "prometheus",
             "uid": "${ds}"
           },
-          "expr": "(sum by (backend) (label_replace(increase(travel_agent_llm_tokens{job=~\"$ns/.*\", gen_ai_token_type=\"input\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))) or on (backend) (label_replace(vector(0), \"backend\", \"inkeep\", \"\", \"\") or label_replace(vector(0), \"backend\", \"parlant\", \"\", \"\") or label_replace(vector(0), \"backend\", \"langgraph\", \"\", \"\"))",
+          "expr": "(sum by (backend) (label_replace(increase(travel_agent_llm_input_tokens{job=~\"$ns/.*\", gen_ai_token_type=\"uncached\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))) or on (backend) (label_replace(vector(0), \"backend\", \"inkeep\", \"\", \"\") or label_replace(vector(0), \"backend\", \"parlant\", \"\", \"\") or label_replace(vector(0), \"backend\", \"langgraph\", \"\", \"\"))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "(sum by (backend) (label_replace(increase(travel_agent_llm_input_tokens{job=~\"$ns/.*\", gen_ai_token_type=\"cache_read\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))) or on (backend) (label_replace(vector(0), \"backend\", \"inkeep\", \"\", \"\") or label_replace(vector(0), \"backend\", \"parlant\", \"\", \"\") or label_replace(vector(0), \"backend\", \"langgraph\", \"\", \"\"))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "(sum by (backend) (label_replace(increase(travel_agent_llm_input_tokens{job=~\"$ns/.*\", gen_ai_token_type=\"cache_write\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))) or on (backend) (label_replace(vector(0), \"backend\", \"inkeep\", \"\", \"\") or label_replace(vector(0), \"backend\", \"parlant\", \"\", \"\") or label_replace(vector(0), \"backend\", \"langgraph\", \"\", \"\"))",
           "legendFormat": "",
           "range": false,
           "instant": true,
@@ -139,11 +160,22 @@
               "Time": true
             },
             "renameByName": {
-              "Value #A": "Input tokens",
-              "Value #B": "Output tokens",
+              "backend": "Backend",
+              "Value #A": "Uncached input",
+              "Value #E": "Cache read",
+              "Value #F": "Cache write",
+              "Value #B": "Output",
               "Value #C": "Tavily credits",
-              "Value #D": "Searches",
-              "backend": "Backend"
+              "Value #D": "Searches"
+            },
+            "indexByName": {
+              "Backend": 0,
+              "Value #A": 1,
+              "Value #E": 2,
+              "Value #F": 3,
+              "Value #B": 4,
+              "Value #C": 5,
+              "Value #D": 6
             }
           }
         }
@@ -167,12 +199,123 @@
       "gridPos": {
         "x": 0,
         "y": 6,
-        "w": 12,
+        "w": 24,
         "h": 8
       },
       "datasource": {
         "type": "prometheus",
         "uid": "${ds}"
+      }
+    },
+    {
+      "type": "table",
+      "title": "Tokens by backend and model (selected range)",
+      "description": "One row per backend and model, with input split the way it's billed. Rows appear once a model has been used in the range.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum by (backend, gen_ai_response_model) (label_replace(increase(travel_agent_llm_input_tokens{job=~\"$ns/.*\", gen_ai_token_type=\"uncached\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum by (backend, gen_ai_response_model) (label_replace(increase(travel_agent_llm_input_tokens{job=~\"$ns/.*\", gen_ai_token_type=\"cache_read\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum by (backend, gen_ai_response_model) (label_replace(increase(travel_agent_llm_input_tokens{job=~\"$ns/.*\", gen_ai_token_type=\"cache_write\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum by (backend, gen_ai_response_model) (label_replace(increase(travel_agent_llm_tokens{job=~\"$ns/.*\", gen_ai_token_type=\"output\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "backend": "Backend",
+              "gen_ai_response_model": "Model",
+              "Value #A": "Uncached input",
+              "Value #E": "Cache read",
+              "Value #F": "Cache write",
+              "Value #B": "Output"
+            },
+            "indexByName": {
+              "Backend": 0,
+              "Model": 1,
+              "Value #A": 2,
+              "Value #E": 3,
+              "Value #F": 4,
+              "Value #B": 5
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Backend"
+          }
+        ]
+      },
+      "id": 8,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 8
       }
     },
     {
@@ -185,7 +328,7 @@
             "type": "prometheus",
             "uid": "${ds}"
           },
-          "expr": "sum by (backend, gen_ai_token_type) (label_replace(increase(travel_agent_llm_tokens{job=~\"$ns/.*\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))",
+          "expr": "sum by (backend, gen_ai_token_type) (label_replace(increase(travel_agent_llm_input_tokens{job=~\"$ns/.*\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\")) or sum by (backend, gen_ai_token_type) (label_replace(increase(travel_agent_llm_tokens{job=~\"$ns/.*\", gen_ai_token_type=\"output\"}[$__range]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))",
           "legendFormat": "{{backend}} {{gen_ai_token_type}}",
           "range": false,
           "instant": true,
@@ -218,15 +361,16 @@
       },
       "id": 3,
       "gridPos": {
-        "x": 12,
-        "y": 6,
-        "w": 12,
+        "x": 0,
+        "y": 22,
+        "w": 24,
         "h": 8
       },
       "datasource": {
         "type": "prometheus",
         "uid": "${ds}"
-      }
+      },
+      "description": "Uncached input, cache read, cache write and output, stacked per backend."
     },
     {
       "type": "timeseries",
@@ -239,7 +383,7 @@
             "uid": "${ds}"
           },
           "expr": "sum by (backend, gen_ai_response_model) (label_replace(increase(travel_agent_llm_tokens{job=~\"$ns/.*\"}[$__rate_interval]), \"backend\", \"$1\", \"job\", \".*/travel-agent-(.+)\"))",
-          "legendFormat": "{{backend}} \u00b7 {{gen_ai_response_model}}",
+          "legendFormat": "{{backend}} · {{gen_ai_response_model}}",
           "range": true,
           "instant": false
         }
@@ -260,7 +404,7 @@
       "id": 4,
       "gridPos": {
         "x": 0,
-        "y": 14,
+        "y": 30,
         "w": 12,
         "h": 8
       },
@@ -301,7 +445,7 @@
       "id": 5,
       "gridPos": {
         "x": 12,
-        "y": 14,
+        "y": 30,
         "w": 12,
         "h": 8
       },
@@ -354,7 +498,7 @@
       "id": 6,
       "gridPos": {
         "x": 0,
-        "y": 22,
+        "y": 38,
         "w": 12,
         "h": 8
       },
@@ -366,7 +510,7 @@
     {
       "type": "stat",
       "title": "Search cache hit ratio by backend",
-      "description": "Cached \u00f7 (ok + cached). The cache is per backend.",
+      "description": "Cached ÷ (ok + cached). The cache is per backend.",
       "targets": [
         {
           "refId": "A",
@@ -391,7 +535,7 @@
       "id": 7,
       "gridPos": {
         "x": 12,
-        "y": 22,
+        "y": 38,
         "w": 12,
         "h": 8
       },

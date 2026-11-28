@@ -176,15 +176,24 @@ otelcol.processor.k8sattributes "ip" {
   }
 }
 
-// One provider label for every backend. The Anthropic SDKs set gen_ai.provider.name;
-// Inkeep's AI SDK spans only say gen_ai.system ("anthropic.messages"), so fill it in.
-// Extend the map when a provider is added (e.g. the AWS SDK's Bedrock spans).
+// One set of names for every backend, so one token rule covers them all:
+//   - provider: the Anthropic SDKs set gen_ai.provider.name; Inkeep's AI SDK spans
+//     only say gen_ai.system ("anthropic.messages"), so fill it in. Extend the map
+//     when a provider is added (e.g. the AWS SDK's Bedrock spans).
+//   - cache writes: the Anthropic SDKs say gen_ai.usage.cache_write.input_tokens,
+//     the AI SDK gen_ai.usage.cache_creation.input_tokens; copy the latter over.
+//   - a usage-bearing span without cache attributes (a source that doesn't report
+//     them) read and wrote nothing, as far as we can tell: 0, so all its input
+//     counts as uncached.
 otelcol.processor.transform "genai" {
   error_mode = "ignore"
   trace_statements {
     context    = "span"
     statements = [
       `set(attributes["gen_ai.provider.name"], "anthropic") where attributes["gen_ai.provider.name"] == nil and IsMatch(attributes["gen_ai.system"], "^anthropic")`,
+      `set(attributes["gen_ai.usage.cache_write.input_tokens"], attributes["gen_ai.usage.cache_creation.input_tokens"]) where attributes["gen_ai.usage.cache_write.input_tokens"] == nil and attributes["gen_ai.usage.cache_creation.input_tokens"] != nil`,
+      `set(attributes["gen_ai.usage.cache_read.input_tokens"], 0) where attributes["gen_ai.usage.input_tokens"] != nil and attributes["gen_ai.usage.cache_read.input_tokens"] == nil`,
+      `set(attributes["gen_ai.usage.cache_write.input_tokens"], 0) where attributes["gen_ai.usage.input_tokens"] != nil and attributes["gen_ai.usage.cache_write.input_tokens"] == nil`,
     ]
   }
   output {
@@ -260,6 +269,90 @@ otelcol.connector.signaltometrics "tokens" {
     include_resource_attributes { key = "deployment.environment.name" }
     sum {
       value = `attributes["gen_ai.usage.output_tokens"]`
+    }
+  }
+  // travel_agent.llm.input_tokens: the same input split the way it's billed. The
+  // three types add up to travel_agent.llm.tokens' input (cache attributes are
+  // filled in by the transform above, so every counted span has both).
+  spans {
+    name        = "travel_agent.llm.input_tokens"
+    description = "LLM input tokens by backend, model and cache use (uncached + cache_read + cache_write = input)"
+    unit        = "{token}"
+    conditions  = [
+      `IsMatch(instrumentation_scope.name, "^com\\.anthropic\\.sdk\\.") and attributes["gen_ai.usage.input_tokens"] != nil`,
+      `instrumentation_scope.name == "ai" and IsMatch(name, "^ai\\..+\\.do(Stream|Generate)$") and attributes["gen_ai.usage.input_tokens"] != nil`,
+    ]
+    attributes {
+      key           = "gen_ai.token.type"
+      default_value = "uncached"
+    }
+    attributes {
+      key      = "gen_ai.response.model"
+      optional = true
+    }
+    attributes {
+      key      = "gen_ai.provider.name"
+      optional = true
+    }
+    include_resource_attributes { key = "service.name" }
+    include_resource_attributes { key = "service.namespace" }
+    include_resource_attributes { key = "deployment.environment.name" }
+    sum {
+      value = `attributes["gen_ai.usage.input_tokens"] - attributes["gen_ai.usage.cache_read.input_tokens"] - attributes["gen_ai.usage.cache_write.input_tokens"]`
+    }
+  }
+  spans {
+    name        = "travel_agent.llm.input_tokens"
+    description = "LLM input tokens by backend, model and cache use (uncached + cache_read + cache_write = input)"
+    unit        = "{token}"
+    conditions  = [
+      `IsMatch(instrumentation_scope.name, "^com\\.anthropic\\.sdk\\.") and attributes["gen_ai.usage.input_tokens"] != nil`,
+      `instrumentation_scope.name == "ai" and IsMatch(name, "^ai\\..+\\.do(Stream|Generate)$") and attributes["gen_ai.usage.input_tokens"] != nil`,
+    ]
+    attributes {
+      key           = "gen_ai.token.type"
+      default_value = "cache_read"
+    }
+    attributes {
+      key      = "gen_ai.response.model"
+      optional = true
+    }
+    attributes {
+      key      = "gen_ai.provider.name"
+      optional = true
+    }
+    include_resource_attributes { key = "service.name" }
+    include_resource_attributes { key = "service.namespace" }
+    include_resource_attributes { key = "deployment.environment.name" }
+    sum {
+      value = `attributes["gen_ai.usage.cache_read.input_tokens"]`
+    }
+  }
+  spans {
+    name        = "travel_agent.llm.input_tokens"
+    description = "LLM input tokens by backend, model and cache use (uncached + cache_read + cache_write = input)"
+    unit        = "{token}"
+    conditions  = [
+      `IsMatch(instrumentation_scope.name, "^com\\.anthropic\\.sdk\\.") and attributes["gen_ai.usage.input_tokens"] != nil`,
+      `instrumentation_scope.name == "ai" and IsMatch(name, "^ai\\..+\\.do(Stream|Generate)$") and attributes["gen_ai.usage.input_tokens"] != nil`,
+    ]
+    attributes {
+      key           = "gen_ai.token.type"
+      default_value = "cache_write"
+    }
+    attributes {
+      key      = "gen_ai.response.model"
+      optional = true
+    }
+    attributes {
+      key      = "gen_ai.provider.name"
+      optional = true
+    }
+    include_resource_attributes { key = "service.name" }
+    include_resource_attributes { key = "service.namespace" }
+    include_resource_attributes { key = "deployment.environment.name" }
+    sum {
+      value = `attributes["gen_ai.usage.cache_write.input_tokens"]`
     }
   }
   output {
