@@ -3,7 +3,7 @@ import { Command, MemorySaver } from '@langchain/langgraph';
 import type { IntakeContext } from '@travel-agent/shared';
 import { FakeChatModel, callTool } from '../test/fakeModel.js';
 import type { IntakeClient, SearchClient } from './apiClient.js';
-import { buildGraph, NOT_SHOWN, RECURSION_LIMIT } from './graph.js';
+import { buildGraph, CACHE, NOT_SHOWN, RECURSION_LIMIT } from './graph.js';
 import { CANCELLED_RESULT } from './history.js';
 import { INTAKE_FALLBACK_LINE } from './prompts.js';
 
@@ -194,7 +194,7 @@ describe('the graph', () => {
     );
     await t.say('Anything on in June?');
     expect(t.search).toHaveBeenCalledTimes(1);
-    expect(t.plannerModel.calls[0].options).toEqual({});
+    expect(t.plannerModel.calls[0].options).toEqual(CACHE);
   });
 
   it('stops offering search after three in one reply', async () => {
@@ -209,7 +209,10 @@ describe('the graph', () => {
     await t.say('Research everything');
     expect(t.plannerModel.calls).toHaveLength(4);
     expect(t.plannerModel.calls[3].tools).toEqual(['web_search']);
-    expect(t.plannerModel.calls[3].options).toEqual({ tool_choice: 'none' });
+    expect(t.plannerModel.calls[3].options).toEqual({
+      tool_choice: 'none',
+      ...CACHE,
+    });
   });
 
   it('recovers from a Stop during a search: the cancelled call is answered in place', async () => {
