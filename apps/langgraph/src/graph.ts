@@ -65,6 +65,12 @@ export const MAX_INVALID_WIDGETS = 2;
 /** Model-bearing steps per run; a confirm → plan turn with three searches is about 10. */
 export const RECURSION_LIMIT = 16;
 
+// Anthropic's automatic prompt caching: one breakpoint on the last block,
+// moved forward as the conversation grows, so each call reads the system
+// prompt and history the previous call wrote. Without it every call pays full
+// input (Inkeep caches by default, so this keeps the cost comparison fair).
+export const CACHE = { cache_control: { type: 'ephemeral' } } as const;
+
 export const GraphState = Annotation.Root({
   ...MessagesAnnotation.spec,
   /** The guest's intake record, read from the API at the start of every run. */
@@ -179,6 +185,7 @@ export function buildGraph({
     {
       // One widget per message; Anthropic's flag for it.
       tool_choice: { type: 'auto', disable_parallel_tool_use: true },
+      ...CACHE,
     } as never,
   );
 
@@ -266,9 +273,9 @@ export function buildGraph({
     ).length;
     const model = models.planner.bindTools!(
       [webSearch],
-      searches >= MAX_SEARCHES_PER_REPLY
-        ? ({ tool_choice: 'none' } as never)
-        : {},
+      (searches >= MAX_SEARCHES_PER_REPLY
+        ? { tool_choice: 'none', ...CACHE }
+        : CACHE) as never,
     );
     const response = await model.invoke([
       new SystemMessage(plannerPrompt(state.intake!)),

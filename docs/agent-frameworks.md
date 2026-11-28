@@ -356,17 +356,19 @@ queries). Pick the environment with its **Environment** variable.
 
 ### How cost is measured, per backend
 
-|                  | Inkeep                                                                                   | Parlant                                                         | LangGraph                                                    |
-| ---------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
-| LLM token source | Inkeep's AI SDK spans, scope `ai`, the per-call `doStream`/`doGenerate` span             | The `anthropic` Python SDK's spans (`com.anthropic.sdk.python`) | `@anthropic-ai/sdk`'s spans (`com.anthropic.sdk.typescript`) |
-| Turned into      | `travel_agent_llm_tokens` by the namespace's Alloy collector (one rule for all backends) | the same                                                        | the same                                                     |
-| `input` means    | input + cache read + cache write (the span's `gen_ai.usage.input_tokens`)                | the same                                                        | the same                                                     |
-| Labels           | backend (`job`), model, provider (`anthropic`, filled in from `gen_ai.system`)           | backend, model, provider                                        | backend, model, provider                                     |
-| Models seen      | Haiku 5.5 (intake), Sonnet 5.5 (planning)                                                | Sonnet 5.5 (replies), Haiku 5.5 (rule matching, review)         | Sonnet 5.5                                                   |
-| Tavily source    | identified by route (`POST /api/mcp`)                                                    | `x-search-client: parlant` on `POST /api/search/web`            | `x-search-client: langgraph` on `POST /api/search/web`       |
-| Tavily project   | `travel-agent-inkeep`                                                                    | `travel-agent-parlant`                                          | `travel-agent-langgraph`                                     |
-| Dev vs prod      | `service.namespace` (`travel-agent-dev` / `travel-agent`), so Prometheus' `job` prefix   | the same                                                        | the same                                                     |
-| Known gaps       | none found                                                                               | Voyage embeddings aren't counted                                | none found                                                   |
+|                  | Inkeep                                                                                                                                                                           | Parlant                                                                                     | LangGraph                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| LLM token source | Inkeep's AI SDK spans, scope `ai`, the per-call `doStream`/`doGenerate` span                                                                                                     | The `anthropic` Python SDK's spans (`com.anthropic.sdk.python`)                             | `@anthropic-ai/sdk`'s spans (`com.anthropic.sdk.typescript`)                              |
+| Turned into      | `travel_agent_llm_tokens` (input, output) and `travel_agent_llm_input_tokens` (uncached, cache read, cache write) by the namespace's Alloy collector (one rule for all backends) | the same                                                                                    | the same                                                                                  |
+| `input` means    | uncached + cache read + cache write (the span's `gen_ai.usage.input_tokens`)                                                                                                     | the same                                                                                    | the same                                                                                  |
+| Cache attributes | `gen_ai.usage.cache_read.input_tokens`, `…cache_creation.input_tokens` (copied to `…cache_write.input_tokens` by the collector)                                                  | `gen_ai.usage.cache_read.input_tokens`, `…cache_write.input_tokens`                         | the same as Parlant                                                                       |
+| Labels           | backend (`job`), model, provider (`anthropic`, filled in from `gen_ai.system`)                                                                                                   | backend, model, provider                                                                    | backend, model, provider                                                                  |
+| Prompt caching   | built in: Inkeep marks its own breakpoints                                                                                                                                       | partial: reads on the larger reply calls only, none on rule matching (Parlant's own choice) | opt-in, on: top-level automatic `cache_control` on every call (`CACHE` in `src/graph.ts`) |
+| Models seen      | Haiku 5.5 (intake), Sonnet 5.5 (planning)                                                                                                                                        | Sonnet 5.5 (replies), Haiku 5.5 (rule matching, review)                                     | Sonnet 5.5                                                                                |
+| Tavily source    | identified by route (`POST /api/mcp`)                                                                                                                                            | `x-search-client: parlant` on `POST /api/search/web`                                        | `x-search-client: langgraph` on `POST /api/search/web`                                    |
+| Tavily project   | `travel-agent-inkeep`                                                                                                                                                            | `travel-agent-parlant`                                                                      | `travel-agent-langgraph`                                                                  |
+| Dev vs prod      | `service.namespace` (`travel-agent-dev` / `travel-agent`), so Prometheus' `job` prefix                                                                                           | the same                                                                                    | the same                                                                                  |
+| Known gaps       | none found                                                                                                                                                                       | Voyage embeddings aren't counted                                                            | none found                                                                                |
 
 The metric matched the sum of the counted spans in Tempo exactly for all three
 backends in dev runs (2026-11-28). `deploy/alloy/test/token-rule.sh`
@@ -404,8 +406,10 @@ The metric and dashboard follow the OTEL GenAI conventions, so they stay.
 Add a condition for the new span source to the token rule in
 `templates/alloy.yaml` (for Bedrock, `@opentelemetry/instrumentation-aws-sdk`'s
 spans, already on in the Node preload), check whether its `input_tokens`
-includes cache tokens, extend the provider map in the same file, and add a
-fixture to `deploy/alloy/test/`.
+includes cache tokens and what it calls cache reads and writes (map them onto
+`gen_ai.usage.cache_read.input_tokens` / `…cache_write.input_tokens` in the
+transform; a source without them counts as all uncached), extend the provider
+map in the same file, and add a fixture to `deploy/alloy/test/`.
 
 ## Eval log
 

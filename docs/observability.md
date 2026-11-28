@@ -29,7 +29,7 @@ If you just want to try the app, run with OpenTelemetry off:
 The dashboard's queries expect the standard OTLP-to-Prometheus translation:
 
 - Series are named like `travel_agent_search_requests_total` and
-  `travel_agent_llm_tokens`, with attributes as labels
+  `travel_agent_llm_tokens` / `travel_agent_llm_input_tokens`, with attributes as labels
   (`gen_ai_token_type`, `client`, …).
 - `job` is `<service.namespace>/<service.name>`, for example
   `travel-agent-dev/travel-agent-api`. That's how dev and prod stay apart,
