@@ -129,22 +129,6 @@ spec:
     - name: http-metrics
       port: 12345
       targetPort: http-metrics
-{{- if $c.serviceMonitor.enabled }}
----
-apiVersion: monitoring.coreos.com/v1
-kind: ServiceMonitor
-metadata:
-  name: {{ $name }}
-  labels:
-    {{- include "travel-agent.labels" . | nindent 4 }}
-    app.kubernetes.io/component: alloy
-spec:
-  selector:
-    matchLabels:
-      {{- include "travel-agent.selectorLabels" $ctx | nindent 6 }}
-  endpoints:
-    - port: http-metrics
-{{- end }}
 {{- end }}
 
 {{- define "travel-agent.alloyConfig" -}}

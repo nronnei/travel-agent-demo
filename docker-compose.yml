@@ -3,14 +3,14 @@
 #
 # The inkeep-* services are the self-hosted Inkeep agent framework, adapted from
 # https://github.com/inkeep/agents/blob/main/docker-compose.yml. Secrets come
-# from the root .env (run ./scripts/init-env.sh once to generate it).
+# from the root .env (run `make env` to write it from fnox).
 # For `npm run dev`, start just the Inkeep stack: docker compose up -d inkeep-agents-manage-ui
 
 x-inkeep-db-urls: &inkeep-db-urls
   INKEEP_AGENTS_MANAGE_DATABASE_URL: postgresql://appuser:password@inkeep-agents-doltgres-db:5432/inkeep_agents
   INKEEP_AGENTS_RUN_DATABASE_URL: postgresql://appuser:password@inkeep-agents-postgres-db:5432/inkeep_agents
   SPICEDB_ENDPOINT: inkeep-agents-spicedb:50051
-  SPICEDB_PRESHARED_KEY: ${SPICEDB_PRESHARED_KEY:?run ./scripts/init-env.sh}
+  SPICEDB_PRESHARED_KEY: ${SPICEDB_PRESHARED_KEY:?run make env}
   SPICEDB_TLS_ENABLED: 'false'
 
 services:

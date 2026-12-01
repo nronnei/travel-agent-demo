@@ -1,7 +1,7 @@
 # The API's database
 
-One Postgres database (`api`) for the whole backend, on the environment's
-CloudNativePG cluster (`travel-agent-db`, declared by the Helm chart). Without
+One Postgres database (`api`) for the whole backend, on the local cluster's
+`travel-agent-db` (tilt-postgres, run by the workspace Tilt). Without
 `DATABASE_URL` (plain `npm run dev`, unit tests), stores fall back to memory.
 
 ## Conventions
@@ -24,8 +24,9 @@ docker run --rm -e POSTGRES_PASSWORD=x -p 5433:5432 postgres:18
 DATABASE_URL=postgres://postgres:x@localhost:5433/postgres npm run dev -w @travel-agent/api
 ```
 
-Only `localhost` may be used without TLS. In the cluster, `DATABASE_SSL_ROOT_CERT`
-points at the cluster CA and the server is verified.
+Only `localhost` may be used without TLS, unless `DATABASE_SSL_DISABLED=true`.
+Only the Helm chart sets that, for the in-cluster `travel-agent-db`. Anywhere else,
+set `DATABASE_SSL_ROOT_CERT` to the server's CA and the server is verified.
 
 The specs run on PGlite (in-process Postgres). The `*.int.spec.ts` ones need a
 real server and run only with `TEST_DATABASE_URL` set (same URL as above).

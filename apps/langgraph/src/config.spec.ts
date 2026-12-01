@@ -29,4 +29,15 @@ describe('loadConfig (postgres)', () => {
     });
     expect(config.LANGGRAPH_CHECKPOINTER).toBe('postgres');
   });
+
+  it('reads the plaintext switch as a strict boolean', () => {
+    expect(loadConfig({}).LANGGRAPH_DATABASE_SSL_DISABLED).toBe(false);
+    expect(
+      loadConfig({ LANGGRAPH_DATABASE_SSL_DISABLED: 'true' })
+        .LANGGRAPH_DATABASE_SSL_DISABLED,
+    ).toBe(true);
+    expect(() =>
+      loadConfig({ LANGGRAPH_DATABASE_SSL_DISABLED: 'yes' }),
+    ).toThrow(/LANGGRAPH_DATABASE_SSL_DISABLED/);
+  });
 });

@@ -25,7 +25,12 @@ export interface RetryOptions {
 /** Waits until Postgres answers, backing off from 1 s to 15 s; throws once the budget is spent. */
 export async function waitForDatabase(
   pool: pg.Pool,
-  { budgetMs = 240_000, initialDelayMs = 1_000, maxDelayMs = 15_000, onRetry }: RetryOptions = {},
+  {
+    budgetMs = 240_000,
+    initialDelayMs = 1_000,
+    maxDelayMs = 15_000,
+    onRetry,
+  }: RetryOptions = {},
 ): Promise<void> {
   const deadline = Date.now() + budgetMs;
   let delay = initialDelayMs;
@@ -61,13 +66,22 @@ export async function createCheckpointer(
     const pool = new pg.Pool({
       connectionString: url,
       max: retry?.poolMax ?? 5,
-      ssl: sslOptions(url, config.LANGGRAPH_DATABASE_SSL_ROOT_CERT, 'LANGGRAPH_DATABASE_SSL_ROOT_CERT'),
+      ssl: sslOptions(
+        url,
+        config.LANGGRAPH_DATABASE_SSL_ROOT_CERT,
+        'LANGGRAPH_DATABASE_SSL_ROOT_CERT',
+        config.LANGGRAPH_DATABASE_SSL_DISABLED,
+      ),
     });
-    pool.on('error', (err) => console.error(`Postgres idle client error: ${err.message}`));
+    pool.on('error', (err) =>
+      console.error(`Postgres idle client error: ${err.message}`),
+    );
     try {
       await waitForDatabase(pool, {
         onRetry: (err, delay) =>
-          console.warn(`Postgres not reachable yet (${err.message}); retrying in ${delay / 1000}s`),
+          console.warn(
+            `Postgres not reachable yet (${err.message}); retrying in ${delay / 1000}s`,
+          ),
         ...retry,
       });
       const saver = new PostgresSaver(pool);

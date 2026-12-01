@@ -1,10 +1,9 @@
 # Grafana: travel agent cost dashboard
 
-`deploy/helm/travel-agent/dashboards/travel-agent-costs.json` is the source of truth
-for the **"Travel agent: cost by backend"** dashboard (uid `travel-agent-costs`). The
-chart ships it as a ConfigMap (`grafana.dashboard.enabled`), which Grafana's dashboard
-sidecar loads into the "Travel agent" folder. Edit the JSON here, not in the Grafana UI:
-the next deploy overwrites UI edits.
+`../tilt-workspace/tiltfiles/agent-framework-demo/grafana-dashboards/travel-agent-costs.json`
+is the source of truth for the **"Travel agent: cost by backend"** dashboard (uid
+`travel-agent-costs`). The workspace's lgtm stack provisions it on start. Edit the JSON
+there, not in the Grafana UI: the next start overwrites UI edits.
 
 ## What it shows
 
@@ -50,8 +49,6 @@ Units are tokens and credits; there are no USD figures.
 
 ## Setup
 
-1. Prometheus data source with uid `prometheus` (the `ds` variable picks it; change it
-   there if yours differs).
-2. `grafana.dashboard.enabled: true` on one release (the homelab prod values), and a
-   Grafana whose dashboard sidecar watches every namespace for the `grafana_dashboard`
-   label. Or import the JSON by hand: Dashboards → New → Import.
+None for `make up`. On another Grafana, it needs a Prometheus data source with uid
+`prometheus` (the `ds` variable picks it), and the JSON imported by hand: Dashboards → New →
+Import.

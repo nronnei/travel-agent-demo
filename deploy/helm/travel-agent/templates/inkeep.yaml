@@ -1,9 +1,8 @@
 {{- /*
 Inkeep, deployed by this chart (inkeep.server.enabled): agents-api with its migrations,
 the manage UI, SpiceDB (authorization) and Doltgres (the manage DB). The run DB and
-SpiceDB's datastore are the "inkeep" and "spicedb" databases on the release's CNPG
-cluster (templates/postgres.yaml). Mirrors Inkeep's docker-compose, as the homelab's
-app-template values did.
+SpiceDB's datastore are the "inkeep" and "spicedb" databases on the release's plain
+Postgres (templates/postgres.yaml). Mirrors Inkeep's docker-compose.
 */ -}}
 {{- $s := .Values.inkeep.server -}}
 {{- if $s.enabled -}}
@@ -12,11 +11,10 @@ app-template values did.
 {{- end -}}
 {{- $root := . -}}
 {{- $cluster := include "travel-agent.postgresClusterName" . -}}
-{{- $tls := "sslmode=verify-full&sslrootcert=/etc/postgres-ca/ca.crt" -}}
 {{- $apiName := include "travel-agent.componentName" (dict "root" . "component" "inkeep-api") -}}
 {{- $spicedbName := include "travel-agent.componentName" (dict "root" . "component" "inkeep-spicedb") -}}
 {{- $doltgresName := include "travel-agent.componentName" (dict "root" . "component" "inkeep-doltgres") -}}
-{{- $runDb := fromYaml (include "travel-agent.postgresConnection" (dict "root" . "component" "inkeep" "prefix" "INKEEP_" "urlName" "INKEEP_AGENTS_RUN_DATABASE_URL" "query" $tls)) -}}
+{{- $runDb := fromYaml (include "travel-agent.postgresConnection" (dict "root" . "component" "inkeep" "prefix" "INKEEP_" "urlName" "INKEEP_AGENTS_RUN_DATABASE_URL")) -}}
 {{- /* Shared by the API and its migrate init container. */ -}}
 {{- $env := merge (dict
   "ENVIRONMENT" "production"
@@ -38,16 +36,15 @@ app-template values did.
 {{- $initEnv = append $initEnv (dict "name" $k "value" ($v | toString)) -}}
 {{- end -}}
 {{- /*
-CNPG creates database roles asynchronously, so each pod that migrates waits until its
-role can log in (the cluster's own image has psql). $dbEnv holds the password var.
+Each pod that migrates waits until its role can log in, since the database may still be
+starting (postgres.clientImage has psql).
 */ -}}
-{{- $pgImage := .Values.postgres.imageName -}}
+{{- $pgImage := .Values.postgres.clientImage -}}
 {{- $waitDb := dict
   "name" "wait-db"
   "image" $pgImage
   "command" (list "sh" "-c" "until psql \"$INKEEP_AGENTS_RUN_DATABASE_URL\" -qtAc 'select 1' >/dev/null 2>&1; do echo waiting for the inkeep role; sleep 2; done")
   "env" $initEnv
-  "volumeMounts" (list $runDb.mount)
 -}}
 {{- $migrate := dict
   "name" "migrate"
@@ -55,7 +52,6 @@ role can log in (the cluster's own image has psql). $dbEnv holds the password va
   "imagePullPolicy" $s.api.image.pullPolicy
   "envFrom" (list (dict "secretRef" (dict "name" $s.secret)))
   "env" $initEnv
-  "volumeMounts" (list $runDb.mount)
 -}}
 {{- $blob := dict "name" "blob-storage" -}}
 {{- if $s.api.blobStorage.persistence.enabled -}}
@@ -73,8 +69,8 @@ role can log in (the cluster's own image has psql). $dbEnv holds the password va
   "secretEnv" $secretEnv
   "initContainers" (list $waitDb $migrate)
   "strategy" (dict "type" "Recreate")
-  "volumes" (list $runDb.volume $blob)
-  "volumeMounts" (list $runDb.mount (dict "name" "blob-storage" "mountPath" "/data/blob-storage"))
+  "volumes" (list $blob)
+  "volumeMounts" (list (dict "name" "blob-storage" "mountPath" "/data/blob-storage"))
 ) $ctx) }}
 ---
 {{ include "travel-agent.service" $ctx }}
@@ -114,7 +110,7 @@ spec:
 ---
 {{ include "travel-agent.service" $uiCtx }}
 {{- end }}
-{{- $spicedbDb := fromYaml (include "travel-agent.postgresConnection" (dict "root" . "component" "spicedb" "prefix" "SPICEDB_" "urlName" "SPICEDB_DATASTORE_CONN_URI" "query" $tls)) }}
+{{- $spicedbDb := fromYaml (include "travel-agent.postgresConnection" (dict "root" . "component" "spicedb" "prefix" "SPICEDB_" "urlName" "SPICEDB_DATASTORE_CONN_URI")) }}
 {{- $spicedbEnv := list }}
 {{- range $spicedbDb.secretEnv }}
 {{- $spicedbEnv = append $spicedbEnv (dict "name" .name "valueFrom" (dict "secretKeyRef" (dict "name" .secret "key" .key))) }}
@@ -149,19 +145,15 @@ spec:
       {{- end }}
       initContainers:
         - name: wait-db
-          image: {{ $root.Values.postgres.imageName }}
+          image: {{ $root.Values.postgres.clientImage }}
           command: [sh, -c, 'until psql "$SPICEDB_DATASTORE_CONN_URI" -qtAc "select 1" >/dev/null 2>&1; do echo waiting for the spicedb role; sleep 2; done']
           env:
             {{- toYaml $spicedbEnv | nindent 12 }}
-          volumeMounts:
-            - {{ toYaml $spicedbDb.mount | nindent 14 | trim }}
         - name: migrate
           image: {{ $spicedbImage }}
           args: [migrate, head]
           env:
             {{- toYaml $spicedbEnv | nindent 12 }}
-          volumeMounts:
-            - {{ toYaml $spicedbDb.mount | nindent 14 | trim }}
       containers:
         - name: spicedb
           image: {{ $spicedbImage }}
@@ -192,10 +184,6 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          volumeMounts:
-            - {{ toYaml $spicedbDb.mount | nindent 14 | trim }}
-      volumes:
-        - {{ toYaml $spicedbDb.volume | nindent 10 | trim }}
 ---
 apiVersion: v1
 kind: Service
@@ -212,8 +200,8 @@ spec:
       port: 50051
       targetPort: grpc
 ---
-# The manage DB. Doltgres isn't Postgres, so it can't live on CNPG. Its volume comes
-# from volumeClaimTemplates, so it outlives `helm uninstall` and `tilt down`.
+# The manage DB. Doltgres isn't Postgres, so it can't share the release's Postgres. Its volume comes
+# from volumeClaimTemplates, so it outlives `helm uninstall` (not `tilt down`, which deletes the namespace).
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

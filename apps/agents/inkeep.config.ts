@@ -1,7 +1,7 @@
 import { defineConfig } from '@inkeep/agents-cli/config';
 import { config } from 'dotenv';
 
-// Secrets and URLs live in the repo-root .env (see .env.example).
+// Secrets and URLs live in the repo-root .env, written by `make env` from fnox.toml.
 config({ path: new URL('../../.env', import.meta.url), quiet: true });
 
 export default defineConfig({

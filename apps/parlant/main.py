@@ -14,6 +14,8 @@ Env:
                         the cluster); without it they're SQLite under PARLANT_HOME
   PARLANT_DATABASE_SSL_ROOT_CERT  the cluster CA; required for any database
                         host other than localhost
+  PARLANT_DATABASE_SSL_DISABLED  "true" allows plain text to a non-local
+                        database; only the local Tilt chart sets it.
   PARLANT_HOME        SQLite stores (without Postgres), the embedding cache and
                       logs; read by Parlant at import, so set it in the environment
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT / _METRICS_ENDPOINT  turn on Parlant's
@@ -56,7 +58,11 @@ async def main() -> None:
         customer_store: str | CustomerDocumentStore = "local"
         if dsn := os.environ.get("PARLANT_DATABASE_URL"):
             db = await stack.enter_async_context(
-                PostgresDocumentDatabase(dsn, os.environ.get("PARLANT_DATABASE_SSL_ROOT_CERT"))
+                PostgresDocumentDatabase(
+                    dsn,
+                    os.environ.get("PARLANT_DATABASE_SSL_ROOT_CERT"),
+                    plaintext=os.environ.get("PARLANT_DATABASE_SSL_DISABLED") == "true",
+                )
             )
             session_store = await stack.enter_async_context(
                 SessionDocumentStore(db, allow_migration=MIGRATE, collections_prefix="sessions")

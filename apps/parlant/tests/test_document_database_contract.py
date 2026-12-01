@@ -221,3 +221,15 @@ def test_ssl_fails_closed() -> None:
         ssl_context("postgresql://u:p@db-rw:5432/parlant", None)
     with pytest.raises(ValueError, match="Remove sslmode"):
         ssl_context("postgresql://u:p@db-rw/parlant?sslmode=require", "/ca.crt")
+
+
+def test_ssl_plaintext_switch() -> None:
+    assert (
+        ssl_context("postgresql://u:p@travel-agent-db:5432/parlant", None, plaintext=True) is False
+    )
+    with pytest.raises(ValueError, match="not both"):
+        ssl_context("postgresql://u:p@travel-agent-db:5432/parlant", "/ca.crt", plaintext=True)
+    with pytest.raises(ValueError, match="Remove sslmode"):
+        ssl_context(
+            "postgresql://u:p@travel-agent-db/parlant?sslmode=disable", None, plaintext=True
+        )

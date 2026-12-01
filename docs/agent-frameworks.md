@@ -15,29 +15,21 @@ The web app reads it from `GET /api/config`.
 ## Running it
 
 ```sh
-tilt up -- --chat-backend=parlant   # or langgraph, or inkeep (the default)
+make up BACKEND=parlant         # or langgraph, or inkeep (the default)
+make switch BACKEND=langgraph   # while it runs
 ```
 
-Only the selected agent is built or deployed in the dev namespace. Inkeep runs
-from its published images, deployed by the chart (`inkeep.server.enabled`) with
-its own databases in the dev Postgres cluster; Tilt pushes the agents in
-`apps/agents` to it once it's up (the `inkeep-push` resource). Switching
-backends removes the other backends' workloads but keeps their volumes, Secrets
-and databases, so saved conversations survive. Parlant's REST API is
-port-forwarded to `localhost:8800`, LangGraph's server to `localhost:8900`,
-Inkeep's API to `localhost:3002` and its manage UI to `localhost:3003` (the admin
-login is in `.tilt/inkeep-dev.env`).
+Only the selected agent is built or deployed (README, "Running it", has the ports).
+Inkeep runs from its published images, deployed by the chart (`inkeep.server.enabled`),
+with its run DB and SpiceDB's datastore in `travel-agent-db`; Tilt pushes the agents in
+`apps/agents` to it once it's up (the `travel-agent-inkeep-push` resource). Switching
+removes the other backends' workloads but keeps their volumes, Secrets and databases, so
+saved conversations survive. The Inkeep admin login is in `.tilt/inkeep-dev.env`, which is
+generated once and reused; delete it, and the Inkeep databases (`make wipe`), to start
+over.
 
-Tilt also turns on OpenTelemetry by default: every service exports to the
-namespace's own Alloy collector (`travel-agent-alloy`), which forwards to your
-cluster's collector (`--otel-upstream=<url>`). `tilt up -- --otel=off` turns it
-off. `docs/observability.md` lists what the cluster needs; see **Cost** below.
-
-Inkeep's dev secrets (auth, JWT and bypass secrets, the admin login, the
-database passwords) are generated once into the gitignored
-`.tilt/inkeep-dev.env` and reused; delete it, and the Inkeep databases, to start
-over. Running Tilt from a git worktree needs `HOMELAB_DIR` set, since the
-default relative path doesn't resolve there.
+Telemetry goes to the workspace's lgtm stack; see `docs/observability.md` and **Cost**
+below.
 
 Parlant needs a Secret, named in `parlant.existingSecret`, with these keys:
 
@@ -48,13 +40,10 @@ Parlant needs a Secret, named in `parlant.existingSecret`, with these keys:
 | `INTAKE_API_TOKEN`  | The same value the API expects                                                  |
 | `SEARCH_API_TOKEN`  | Optional. The web search token the API expects; without it the tool falls back. |
 
-Under Tilt you don't create it by hand. Unless the homelab values name a
-secret, the Tiltfile builds `travel-agent-parlant-dev` from the repo's `.env`,
-and `travel-agent-api-dev` (`INTAKE_API_TOKEN`, `TAVILY_API_KEY` and
-`SEARCH_API_TOKEN`) for the API. The dev Inkeep gets `SEARCH_API_TOKEN` and
-`INTAKE_API_TOKEN` from `.env` too, in `travel-agent-inkeep-dev`. Turn search off
-with `tilt args -- --search-provider=off`. Elsewhere,
-the chart's `values.yaml` has the `kubectl create secret` command.
+The workspace Tiltfile builds it, `travel-agent-parlant-dev`, from `fnox.toml`, along
+with `travel-agent-api-dev` (`INTAKE_API_TOKEN`, `TAVILY_API_KEY`, `SEARCH_API_TOKEN`,
+`LANGGRAPH_API_TOKEN`) for the API and `travel-agent-inkeep-dev` for Inkeep. Turn search
+off with `api.env.SEARCH_PROVIDER=off` in `values-dev.yaml`.
 
 Voyage's free tier, before a payment method is added, allows 3 requests a
 minute. That is too few for Parlant to index the agent at startup. Adding a
@@ -63,10 +52,8 @@ payment method lifts the limit, and the free 200M tokens still apply.
 LangGraph needs a Secret, named in `langgraph.existingSecret`, with
 `ANTHROPIC_API_KEY`, `INTAKE_API_TOKEN`, `SEARCH_API_TOKEN` (optional) and
 `LANGGRAPH_API_TOKEN`, the Bearer token the API sends it. The API needs the same
-`LANGGRAPH_API_TOKEN` in its own Secret. Under Tilt both come from `.env`
-(`travel-agent-langgraph-dev` and `travel-agent-api-dev`). Older `.env` files
-lack the token: add `LANGGRAPH_API_TOKEN=$(openssl rand -base64 32)`, or
-LangGraph chat returns a 503 that names it.
+`LANGGRAPH_API_TOKEN` in its own Secret. Under Tilt both come from `fnox.toml`
+(`travel-agent-langgraph-dev` and `travel-agent-api-dev`).
 
 ## What is shared, and what differs
 
@@ -87,7 +74,7 @@ backend has its own chat engine (`apps/web/src/chat/`) behind the same
 | Fixed lines            | Prompt wording                                                                                                                                                                                                                                                                                                                                                              | Canned responses. In 4.0.5 these are style references, not enforced. See the findings below.                                                                                                                                                                                                                                                                           | Prompt wording (one fixed fallback line is code)                                                                                                                                                                                                                                                                                                |
 | Models                 | Haiku 5.5 for intake (data components need forced tool choice, which Sonnet 5.5 rejects) and Sonnet 5.5 for planning                                                                                                                                                                                                                                                        | `Effort.HIGH`: Sonnet 5.5 for replies, Haiku 5.5 for rule matching and review                                                                                                                                                                                                                                                                                          | Sonnet 5.5 for both. Widgets are ordinary tool calls with `tool_choice: auto`, so Sonnet works for intake. Thinking set to `between_tools` (Sonnet 5.5 rejects `disabled`)                                                                                                                                                                      |
 | Web search             | An `mcpTool` on the planner, calling the API's MCP server (`POST /api/mcp`) with a Bearer token from Inkeep's memory credential store. The model sees the MCP server's tool description.                                                                                                                                                                                    | A `web_search` tool on the `trip-planning` policy, calling `POST /api/search/web` over REST (Parlant's MCP client can't send auth headers). It emits a `custom` event as it starts, so the app can show "Searching the web…" before the `tool` event arrives.                                                                                                          | A `web_search` tool (LangChain `tool()`, run by a `ToolNode`) calling `POST /api/search/web` over REST. Sources ride in the ToolMessage `artifact`, which the model never sees. At most three searches per reply, enforced in code                                                                                                              |
-| Storage                | Two Postgres-wire databases of its own: Doltgres (the manage DB, git-style versioned configs; not Postgres, so it can't run on CNPG) and Postgres (the run DB: conversations, auth), plus SpiceDB's Postgres. In this chart, the run DB and SpiceDB's datastore are databases on the release's CNPG cluster; Doltgres is a StatefulSet.                                     | Sessions and customers through a `DocumentDatabase`. 4.0.5 ships SQLite, MongoDB, S3 and Snowflake adapters, but no Postgres one: we wrote `travel_agent/postgres_db.py` (about 450 lines, asyncpg), and its own stores run on it unchanged.                                                                                                                           | An official Postgres checkpointer (`@langchain/langgraph-checkpoint-postgres`); `setup()` creates its tables.                                                                                                                                                                                                                                   |
+| Storage                | Two Postgres-wire databases of its own: Doltgres (the manage DB, git-style versioned configs; not Postgres, so it can't share `travel-agent-db`) and Postgres (the run DB: conversations, auth), plus SpiceDB's Postgres. In this chart, the run DB and SpiceDB's datastore are databases in `travel-agent-db`; Doltgres is a StatefulSet.                                  | Sessions and customers through a `DocumentDatabase`. 4.0.5 ships SQLite, MongoDB, S3 and Snowflake adapters, but no Postgres one: we wrote `travel_agent/postgres_db.py` (about 450 lines, asyncpg), and its own stores run on it unchanged.                                                                                                                           | An official Postgres checkpointer (`@langchain/langgraph-checkpoint-postgres`); `setup()` creates its tables.                                                                                                                                                                                                                                   |
 | Observability          | Built-in OTEL SDK, on when `OTEL_EXPORTER_OTLP_ENDPOINT` is set: traces only (no metrics reader), auto-instrumentations, a `BaggageSpanProcessor` copying all baggage into span attributes, and AI SDK spans (`ai.*`) that record prompts and responses by default. Token usage on `ai.streamText.doStream` / `ai.generateText.doGenerate`. Its traces don't join the API's | Built-in tracer and meter, turned on per signal by env. Its tracer always adds a console exporter (silenced by `travel_agent/otel_quiet.py`), makes its own trace IDs (`fresh_trace`), so traces don't join the API's, and records agent replies as `loop.message` span events. LLM calls are traced by the `anthropic` Python SDK itself (`com.anthropic.sdk.python`) | Our Node preload: auto-instrumentations plus `@fastify/otel`, `pg` with `requireParentSpan`. One trace per turn from the browser's API call through LangGraph and back to the API's search. LLM calls are traced by `@anthropic-ai/sdk` itself (`com.anthropic.sdk.typescript`), metadata only                                                  |
 
 ### Prompts: LangGraph against Inkeep
@@ -136,6 +123,8 @@ where the live runs showed a problem.
 
 Logged 2026-11-22, moving every backend onto one CNPG cluster per environment,
 with a database and role per service (docs/plans/2026-11-22-cnpg-postgres.md).
+Since 2026-12-01 the cluster runs a plain Postgres instead (`travel-agent-db`, see the
+README); the findings below still hold.
 
 - **LangGraph** was the easiest: swap `SqliteSaver` for `PostgresSaver` over a
   `pg.Pool` and call `setup()` once at startup. Nothing else changed.
@@ -376,16 +365,7 @@ tests the rule against recorded span shapes.
 
 ### Setup checklist
 
-- A cluster with an OTLP collector, a traces store, Prometheus that takes OTLP,
-  and Grafana: `docs/observability.md` has the requirements and a minimal setup.
-- `otel.enabled=true`, `otel.upstreamEndpoint` (your cluster's collector) and
-  `otel.environment` in the chart values (Tilt sets them for dev; override the
-  collector with `--otel-upstream`).
-- Grafana: a Prometheus data source (uid `prometheus`, or change the dashboard's
-  **ds** variable); the chart ships the dashboard when `grafana.dashboard.enabled`
-  is set, on one release only.
-- If the namespace has egress policies, the collector pod must reach your
-  collector on TCP 4318 (nothing else leaves the namespace for telemetry).
+None locally: `make up` runs lgtm with the dashboard loaded (`docs/observability.md`).
 
 ### Reading the numbers
 
