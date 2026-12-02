@@ -220,8 +220,7 @@ Add "anthropic" true for services that call Anthropic through its SDK (langgraph
 {{- $_ := set $env "OTEL_TRACES_SAMPLER" $o.tracesSampler -}}
 {{- $_ := set $env "OTEL_METRIC_EXPORT_INTERVAL" (toString $o.metricExportIntervalMs) -}}
 {{- if .anthropic -}}
-{{- /* The anthropic SDKs trace their own calls; keep them to metadata (their default) explicitly. */ -}}
-{{- $_ := set $env "ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE" "metadata_only" -}}
+{{- $_ := set $env "ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE" $o.anthropicContentMode -}}
 {{- end -}}
 {{- if eq .runtime "node" -}}
 {{- $_ := set $env "OTEL_EXPORTER_OTLP_ENDPOINT" $endpoint -}}

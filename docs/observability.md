@@ -13,6 +13,11 @@ api, langgraph, parlant, inkeep ──OTLP──▶ travel-agent-alloy ──OTL
 
 - The workspace Tiltfile turns OTel on whenever lgtm is in the session
   (`snappt_otlp_endpoint()`), and off with `TILT_LGTM=0 make up`.
+- The collector also sends traces to every `otel.extraTraceExporters` entry (OTLP/HTTP,
+  optional headers and basic auth). The workspace uses it for Langfuse and Phoenix.
+- `otel.anthropicContentMode` (`metadata_only` by default) sets what the Anthropic SDKs
+  record. The workspace runs dev with `content`, so LangGraph and Parlant spans carry
+  prompts and responses.
 - Stop the stack with Ctrl-C like the rest of the session. Don't run `make down`: it
   deletes the whole k3d cluster.
 - The dashboard's source is
@@ -61,4 +66,5 @@ lgtm doesn't run it, so spans carry no pod or deployment labels locally. Nothing
   collector, because the token rule (`otelcol.connector.signaltometrics`) is
   experimental in Alloy 1.21.
 - It needs no Kubernetes API access (passthrough mode) and no RBAC.
-- `deploy/alloy/test/token-rule.sh` tests the token rule locally with Docker.
+- `deploy/alloy/test/token-rule.sh` tests the token rule locally with Docker, and
+  `deploy/alloy/test/fan-out.sh` tests that traces reach each extra exporter.

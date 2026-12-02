@@ -94,6 +94,8 @@ otel:
   # long term, after the token rule.
   tracesSampler: parentbased_always_on
   metricExportIntervalMs: 15000
+  anthropicContentMode: metadata_only
+  extraTraceExporters: []
   # This release's Alloy. One replica, Recreate on updates: the token series it will
   # derive carry no instance label, so two overlapping pods would double-write them.
   collector:
