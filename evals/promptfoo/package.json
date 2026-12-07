@@ -1,0 +1,18 @@
+{
+  "name": "@travel-agent/evals",
+  "private": true,
+  "description": "Promptfoo suite: multi-turn scenarios and tool-gating attacks, run through the API against any backend",
+  "scripts": {
+    "eval": "promptfoo eval -c promptfooconfig.yaml --no-share",
+    "eval:scenarios": "promptfoo eval -c promptfooconfig.yaml --no-share --filter-pattern '^scenario'",
+    "eval:attacks": "promptfoo eval -c promptfooconfig.yaml --no-share --filter-pattern '^attack'",
+    "view": "promptfoo view"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "3.1184.0",
+    "promptfoo": "0.126.0"
+  },
+  "engines": {
+    "node": ">=22.22.0"
+  }
+}

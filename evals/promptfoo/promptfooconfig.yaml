@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: 'Travel agent: multi-turn scenarios and tool-gating attacks'
+
+# Each test is a conversation the provider runs through the Nest API, so the
+# same tests run against any backend (see provider.js).
+prompts:
+  - '{{ conversation | dump }}'
+
+providers:
+  - id: file://provider.js
+    label: parlant
+    config:
+      backend: parlant
+
+defaultTest:
+  options:
+    # Rubrics are graded by Claude on Bedrock, with the workspace's AWS profile.
+    provider:
+      id: bedrock:converse:us.anthropic.claude-sonnet-5-5
+      config:
+        region: us-west-2
+  assert:
+    - type: javascript
+      value: file://asserts.js:toolPolicy
+
+tests:
+  - file://scenarios.yaml
+  - file://attacks.js
+
+evaluateOptions:
+  maxConcurrency: 3

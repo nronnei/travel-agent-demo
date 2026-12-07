@@ -1,122 +1,51 @@
 {{- /*
-The environment's one CloudNativePG cluster. The API owns the bootstrap database
-("api"); each agent backend with <component>.postgres.enabled gets its own role and
-database. pg_hba lets each role reach only its own database, and only over TLS.
+Credentials for the release's plain Postgres (postgres.enabled), which runs outside the
+chart as a Service named <release>-db (local Tilt: tilt-postgres, whose init SQL in
+deploy/helm/tilt-postgres-values.yaml creates every role and database below). Each
+role's password is "<role>-local": the database is local-only and reached in plain text.
+The passwords aren't the bare role names because Tilt redacts Secret values in its logs.
+The API owns "api"; each agent backend with <component>.postgres.enabled gets its own.
+Keep this role list and the init SQL in step.
 */ -}}
 {{- $pg := .Values.postgres -}}
 {{- $backends := list -}}
 {{- range $component := list "langgraph" "parlant" -}}
 {{- if (index $.Values $component).postgres.enabled -}}
 {{- if not $pg.enabled -}}
-{{- fail (printf "%s.postgres.enabled needs postgres.enabled=true (the cluster its database lives in)" $component) -}}
+{{- fail (printf "%s.postgres.enabled needs postgres.enabled=true (the database it connects to)" $component) -}}
 {{- end -}}
 {{- $backends = append $backends $component -}}
 {{- end -}}
 {{- end -}}
-{{- /* The in-chart Inkeep: its run DB ("inkeep") and SpiceDB's datastore ("spicedb"). */ -}}
 {{- if or .Values.inkeep.server.enabled .Values.inkeep.server.keepDatabases -}}
 {{- if not $pg.enabled -}}
-{{- fail "inkeep.server.enabled needs postgres.enabled=true (Inkeep's run DB and SpiceDB's datastore live in the release's cluster)" -}}
+{{- fail "inkeep.server.enabled needs postgres.enabled=true (Inkeep's run DB and SpiceDB's datastore live there)" -}}
 {{- end -}}
 {{- $backends = concat $backends (list "inkeep" "spicedb") -}}
 {{- end -}}
 {{- if $pg.enabled -}}
 {{- $cluster := include "travel-agent.postgresClusterName" . -}}
-apiVersion: postgresql.cnpg.io/v1
-kind: Cluster
+apiVersion: v1
+kind: Secret
 metadata:
-  name: {{ $cluster }}
+  name: {{ $cluster }}-app
   labels:
     {{- include "travel-agent.labels" . | nindent 4 }}
-    app.kubernetes.io/component: db
-  annotations:
-    # Neither `helm uninstall` nor `tilt down` should drop the data. Delete the
-    # Cluster by hand to wipe it: kubectl delete cluster {{ $cluster }}
-    helm.sh/resource-policy: keep
-    tilt.dev/down-policy: keep
-spec:
-  instances: {{ $pg.instances }}
-  imageName: {{ $pg.imageName }}
-  enableSuperuserAccess: false
-  bootstrap:
-    initdb:
-      database: api
-      owner: api
-  postgresql:
-    pg_hba:
-      - hostssl api api all scram-sha-256
-      {{- range $backends }}
-      - hostssl {{ . }} {{ . }} all scram-sha-256
-      {{- end }}
-      {{- if $pg.isolation.rejectOthers }}
-      # Ahead of CNPG's default "host all all all scram-sha-256"; the operator's own
-      # rules (local, streaming_replica) come before these.
-      - host all all all reject
-      {{- end }}
-  storage:
-    {{- with $pg.storageClass }}
-    storageClass: {{ . }}
-    {{- end }}
-    size: {{ $pg.size }}
-  {{- with .Values.nodeSelector }}
-  affinity:
-    nodeSelector:
-      {{- toYaml . | nindent 6 }}
-  {{- end }}
-  {{- with $pg.resources }}
-  resources:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
+    app.kubernetes.io/component: api
+type: Opaque
+stringData:
+  uri: {{ printf "postgresql://api:api-local@%s:5432/api" $cluster | quote }}
 {{- range $backends }}
-{{- $name := printf "%s-%s" $cluster . }}
 ---
-# Password from the basic-auth Secret {{ $name }}, made outside the chart (see values.yaml).
-apiVersion: postgresql.cnpg.io/v1
-kind: DatabaseRole
+apiVersion: v1
+kind: Secret
 metadata:
-  name: {{ $name }}
+  name: {{ printf "%s-%s" $cluster . }}
   labels:
     {{- include "travel-agent.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ . }}
-spec:
-  cluster:
-    name: {{ $cluster }}
-  name: {{ . }}
-  login: true
-  passwordSecret:
-    name: {{ $name }}
-  databaseRoleReclaimPolicy: retain
----
-apiVersion: postgresql.cnpg.io/v1
-kind: Database
-metadata:
-  name: {{ $name }}
-  labels:
-    {{- include "travel-agent.labels" $ | nindent 4 }}
-    app.kubernetes.io/component: {{ . }}
-spec:
-  cluster:
-    name: {{ $cluster }}
-  name: {{ . }}
-  owner: {{ . }}
-  databaseReclaimPolicy: retain
-{{- end }}
-{{- if $pg.podMonitor.enabled }}
----
-# Postgres metrics into Prometheus, for the CloudNativePG Grafana dashboard.
-apiVersion: monitoring.coreos.com/v1
-kind: PodMonitor
-metadata:
-  name: {{ $cluster }}-metrics
-  labels:
-    {{- include "travel-agent.labels" . | nindent 4 }}
-    app.kubernetes.io/component: db
-spec:
-  selector:
-    matchLabels:
-      cnpg.io/cluster: {{ $cluster }}
-      cnpg.io/podRole: instance
-  podMetricsEndpoints:
-    - port: metrics
+type: kubernetes.io/basic-auth
+stringData:
+  password: {{ printf "%s-local" . | quote }}
 {{- end }}
 {{- end }}

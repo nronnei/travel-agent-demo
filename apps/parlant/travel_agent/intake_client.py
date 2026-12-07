@@ -5,6 +5,7 @@ import os
 import httpx
 
 from .intake import IntakeContext, TripBrief
+from .otel_context import inject_trace_context
 
 INTAKE_TOKEN_HEADER = "x-intake-token"
 
@@ -15,6 +16,7 @@ class IntakeClient:
             base_url=base_url,
             headers={INTAKE_TOKEN_HEADER: token},
             timeout=timeout,
+            event_hooks={"request": [inject_trace_context]},
         )
 
     @classmethod

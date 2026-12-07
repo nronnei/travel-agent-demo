@@ -14,13 +14,15 @@ FROM base AS deps
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
 
-# Dev image for Tilt: source is live-synced in and the process restarted.
+# Dev image for Tilt: source is live-synced in, and dev-run.sh restarts the process
+# when Tilt touches /app/.restart-proc.
 FROM deps AS dev
 COPY main.py ./
 COPY travel_agent ./travel_agent
+COPY dev-run.sh ./
 RUN mkdir -p $PARLANT_HOME
 EXPOSE 8800
-CMD ["/app/.venv/bin/python", "main.py"]
+CMD ["/app/dev-run.sh"]
 
 # Parlant runs with its development authorization policy (no auth): it is only
 # reachable in-cluster, through the Nest API, which checks conversation ownership.

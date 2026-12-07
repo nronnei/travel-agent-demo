@@ -19,6 +19,7 @@
     "db:check": "drizzle-kit check"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-agent-runtime": "3.1184.0",
     "@fastify/otel": "^1.0.2",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@nestjs/common": "^12.3.2",

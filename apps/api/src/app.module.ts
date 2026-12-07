@@ -7,6 +7,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { AppConfigModule } from './config/config.module.js';
 import { HealthModule } from './health/health.module.js';
 import { IntakeModule } from './intake/intake.module.js';
+import { KbModule } from './kb/kb.module.js';
 import { LangGraphModule } from './langgraph/langgraph.module.js';
 import { ParlantModule } from './parlant/parlant.module.js';
 import { SearchModule } from './search/search.module.js';
@@ -38,6 +39,8 @@ import { TripsModule } from './trips/trips.module.js';
     AppConfigModule,
     HealthModule,
     IntakeModule,
+    // The Snapaway Travel knowledge base on Bedrock, for all three backends.
+    KbModule,
     // Both backends' planners search through it (Inkeep over MCP, Parlant over REST).
     SearchModule,
     TripsModule,

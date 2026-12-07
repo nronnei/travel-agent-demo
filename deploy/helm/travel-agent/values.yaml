@@ -18,8 +18,7 @@ api:
     port: 3000
   # Extra env vars. Web search settings (all optional):
   #   SEARCH_PROVIDER           tavily | off (default: tavily when TAVILY_API_KEY is set).
-  #                             Kill switch: --set api.env.SEARCH_PROVIDER=off, or set it in
-  #                             the homelab values and run `npm run deploy`.
+  #                             Kill switch: --set api.env.SEARCH_PROVIDER=off.
   #   SEARCH_RATE_PER_MINUTE    default 30; SEARCH_DAILY_LIMIT default 500;
   #   SEARCH_CACHE_TTL_SECONDS  default 900. Limits are best-effort, per pod, and reset on
   #                             restart: the hard cost ceiling is the Tavily plan.
@@ -66,46 +65,20 @@ web:
     limits:
       memory: 128Mi
 
-# The environment's Postgres: one CloudNativePG cluster, <release>-db (needs the CNPG
-# operator). The API owns its "api" database and connects with the operator's
-# <release>-db-app Secret; each agent backend with <component>.postgres.enabled gets
-# its own role and database. Connections are TLS, verified against <release>-db-ca.
-# Status: kubectl cnpg status travel-agent-db (or kubectl get cluster).
+# The release's Postgres: a plain Postgres Service named <release>-db, run outside the
+# chart (local Tilt: tilt-postgres, deploy/helm/tilt-postgres-values.yaml). The chart
+# renders the credential Secrets for it (templates/postgres.yaml): the API's "api"
+# database, plus one per agent backend with <component>.postgres.enabled. Plain text,
+# and each role's password is "<role>-local", so it is for local clusters only.
 postgres:
   enabled: false
-  instances: 1
-  imageName: ghcr.io/cloudnative-pg/postgresql:18
-  storageClass: ''
-  size: 5Gi
-  resources:
-    requests:
-      cpu: 25m
-      memory: 128Mi
-    limits:
-      memory: 512Mi
-  # A PodMonitor for the CNPG dashboard (needs the monitoring.coreos.com CRDs).
-  podMonitor:
-    enabled: false
-  isolation:
-    # Ends pg_hba with "host all all all reject": each role reaches only its own
-    # database. Turn off only if it ever locks out the operator.
-    rejectOthers: true
-
-# Which agent backend serves chat: inkeep (the Inkeep run API, below), parlant
-# (the in-chart Parlant service, below) or langgraph (the in-chart LangGraph service, below). Sets CHAT_BACKEND on the API; the web app
-# reads it from /api/config and picks the matching chat engine.
-# The "Travel agent: cost by backend" dashboard, as a ConfigMap that Grafana's dashboard
-# sidecar loads (label grafana_dashboard, any namespace). Enable it on one release only
-# (the homelab prod values do): the dashboard picks the environment itself.
-grafana:
-  dashboard:
-    enabled: false
-    folder: Travel agent
+  # psql for the Inkeep pods' wait-for-database init containers.
+  clientImage: postgres:18
 
 # OpenTelemetry for api, langgraph (Node preload: auto-instrumentation plus
 # @fastify/otel) and parlant (its built-in tracer and meter). Off by default:
 # with it off the Node preload loads no SDK and Parlant keeps its local tracer.
-# The homelab values turn it on with the Alloy endpoint.
+# The workspace Tiltfile turns it on when the lgtm stack runs.
 otel:
   enabled: false
   # The central collector this release's own Alloy forwards to (OTLP/HTTP base URL),
@@ -121,6 +94,8 @@ otel:
   # long term, after the token rule.
   tracesSampler: parentbased_always_on
   metricExportIntervalMs: 15000
+  anthropicContentMode: metadata_only
+  extraTraceExporters: []
   # This release's Alloy. One replica, Recreate on updates: the token series it will
   # derive carry no instance label, so two overlapping pods would double-write them.
   collector:
@@ -134,10 +109,10 @@ otel:
         memory: 128Mi
       limits:
         memory: 512Mi
-    # A ServiceMonitor for Alloy's own metrics (needs the monitoring.coreos.com CRDs).
-    serviceMonitor:
-      enabled: false
 
+# Which agent backend serves chat: inkeep (the Inkeep run API, below), parlant
+# (the in-chart Parlant service, below) or langgraph (the in-chart LangGraph service, below). Sets CHAT_BACKEND on the API; the web app
+# reads it from /api/config and picks the matching chat engine.
 chat:
   backend: inkeep
 
@@ -166,11 +141,11 @@ inkeep:
 
   # Inkeep itself, deployed by this chart: agents-api (plus its migrations), the manage UI,
   # SpiceDB and Doltgres (the manage DB). The run DB and SpiceDB's datastore are databases
-  # "inkeep" and "spicedb" on the release's CloudNativePG cluster (needs postgres.enabled).
+  # "inkeep" and "spicedb" on the release's Postgres (needs postgres.enabled).
   # When enabled, the API talks to it in-cluster and apiUrl is ignored.
   server:
     enabled: false
-    # Secret (made outside the chart: Tilt in dev, scripts/inkeep-secrets.sh prod) with
+    # Secret (made outside the chart, by the workspace Tiltfile) with
     #   ANTHROPIC_API_KEY, SEARCH_API_TOKEN, INTAKE_API_TOKEN (the same values as the API's),
     #   INKEEP_AGENTS_MANAGE_UI_USERNAME / _PASSWORD, INKEEP_AGENTS_RUN_API_BYPASS_SECRET,
     #   INKEEP_AGENTS_MANAGE_API_BYPASS_SECRET, INKEEP_AGENTS_JWT_SIGNING_SECRET,
@@ -266,15 +241,6 @@ inkeep:
         limits:
           memory: 2Gi
 
-ingress:
-  enabled: true
-  className: ''
-  host: travel.example.com
-  annotations: {}
-  tls:
-    enabled: false
-    secretName: ''
-
 # The Parlant agent service (apps/parlant), the alternative to Inkeep. The API
 # proxies /api/parlant/* to it when chat.backend is parlant.
 parlant:
@@ -289,27 +255,42 @@ parlant:
   service:
     port: 8800
   agentId: travel-agent
-  # Parlant effort (min, low, medium, high, max) per phase. On Anthropic, replies
+  # Parlant effort (min, low, medium, high, max) per phase. On either provider, replies
   # use Haiku 5.5 up to medium, Sonnet 5.5 at high and Opus 5.5 at max.
   effort:
     intake: high
     planning: high
+  # bedrock: Claude and Titan embeddings on Amazon Bedrock (apps/parlant/travel_agent/bedrock.py).
+  # anthropic: the Anthropic API for Claude and Voyage for embeddings.
+  modelProvider: bedrock
+  bedrock:
+    region: us-west-2
+  # A NetworkPolicy that blocks these ranges from the Parlant pod, to prove it needs
+  # neither the Anthropic API nor Voyage on bedrock. Needs a CNI that enforces
+  # NetworkPolicy (k3s does). Voyage's address is a single IP that can change;
+  # check it with `dig +short api.voyageai.com`.
+  egressPolicy:
+    enabled: false
+    blockedCidrs:
+      - 160.79.104.0/23 # Anthropic API (published range)
+      - 34.144.236.5/32 # api.voyageai.com, 2026-12-03
   env: {}
+  # Added to the pod template. Tilt sets a hash of Parlant's Secret here, so new
+  # short-lived AWS keys restart the pod.
+  podAnnotations: {}
   # Secret (created outside the chart) whose keys are added to Parlant's env. It needs:
-  #   ANTHROPIC_API_KEY  Claude models
-  #   VOYAGE_API_KEY     embeddings (Anthropic has no embedding API)
+  #   on bedrock: AWS credentials (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN),
+  #               unless the pod gets a role another way
+  #   on anthropic: ANTHROPIC_API_KEY and VOYAGE_API_KEY
   #   INTAKE_API_TOKEN   the same token the API expects (see inkeep.existingSecret)
   #   SEARCH_API_TOKEN   the same search token the API expects (optional; the tool falls back without it)
   # kubectl -n travel-agent create secret generic travel-agent-parlant \
-  #   --from-literal=ANTHROPIC_API_KEY=... --from-literal=VOYAGE_API_KEY=... \
+  #   --from-literal=AWS_ACCESS_KEY_ID=... --from-literal=AWS_SECRET_ACCESS_KEY=... \
   #   --from-literal=INTAKE_API_TOKEN=... --from-literal=SEARCH_API_TOKEN=...
   existingSecret: ''
-  # Sessions and customers in the cluster's "parlant" database (needs postgres.enabled).
-  # The role's password is a basic-auth Secret <release>-db-parlant, made outside the
-  # chart (Tilt makes it from .env in dev):
-  #   kubectl -n travel-agent create secret generic travel-agent-db-parlant \
-  #     --type=kubernetes.io/basic-auth --from-literal=username=parlant \
-  #     --from-literal=password=$(openssl rand -hex 32)
+  # Sessions and customers in the "parlant" database of travel-agent-db (needs
+  # postgres.enabled). templates/postgres.yaml renders its Secret, <release>-db-parlant,
+  # with the password "parlant-local".
   # Don't turn this on in prod before sessions have a retention prune: they hold
   # whole guest conversations, with no expiry.
   postgres:
@@ -366,12 +347,9 @@ langgraph:
   #   --from-literal=ANTHROPIC_API_KEY=... --from-literal=INTAKE_API_TOKEN=... \
   #   --from-literal=SEARCH_API_TOKEN=... --from-literal=LANGGRAPH_API_TOKEN=...
   existingSecret: ''
-  # Checkpoints in the cluster's "langgraph" database (needs postgres.enabled). The
-  # role's password is a basic-auth Secret <release>-db-langgraph, made outside the
-  # chart (Tilt makes it from .env in dev):
-  #   kubectl -n travel-agent create secret generic travel-agent-db-langgraph \
-  #     --type=kubernetes.io/basic-auth --from-literal=username=langgraph \
-  #     --from-literal=password=$(openssl rand -hex 32)
+  # Checkpoints in the "langgraph" database of travel-agent-db (needs postgres.enabled).
+  # templates/postgres.yaml renders its Secret, <release>-db-langgraph, with the
+  # password "langgraph-local".
   # Don't turn this on in prod before checkpoints have a retention prune: they hold
   # whole guest conversations, with no expiry.
   postgres:

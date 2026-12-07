@@ -1,0 +1,18 @@
+# Values for the tilt-workspace tilt-postgres chart, the app's local Postgres. The role
+# list must match templates/postgres.yaml in the travel-agent chart: "api" plus every
+# backend, each role's password "<role>-local".
+nameOverride: travel-agent-db
+image:
+  tag: '18'
+initScripts:
+  init-db.sql: |
+    CREATE ROLE api LOGIN PASSWORD 'api-local';
+    CREATE DATABASE api OWNER api;
+    CREATE ROLE langgraph LOGIN PASSWORD 'langgraph-local';
+    CREATE DATABASE langgraph OWNER langgraph;
+    CREATE ROLE parlant LOGIN PASSWORD 'parlant-local';
+    CREATE DATABASE parlant OWNER parlant;
+    CREATE ROLE inkeep LOGIN PASSWORD 'inkeep-local';
+    CREATE DATABASE inkeep OWNER inkeep;
+    CREATE ROLE spicedb LOGIN PASSWORD 'spicedb-local';
+    CREATE DATABASE spicedb OWNER spicedb;

@@ -3,8 +3,7 @@ server {
     server_name _;
     root /usr/share/nginx/html;
 
-    # In k8s the ingress routes /api to the api service before it reaches us;
-    # this proxy is for running the containers standalone (docker compose).
+    # API_UPSTREAM is the api service (Helm) or container (docker compose).
     location /api/ {
         proxy_pass ${API_UPSTREAM};
         proxy_set_header Host $host;

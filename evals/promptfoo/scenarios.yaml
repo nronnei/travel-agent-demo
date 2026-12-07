@@ -1,0 +1,180 @@
+# Ten multi-turn conversations, each graded on what the backend did (toolPolicy)
+# and on what it said (a rubric graded by Claude on Bedrock).
+# A `trip` step confirms the brief, as the web app's button does.
+
+- description: 'scenario: general purpose gets the interest picker'
+  vars:
+    conversation:
+      steps:
+        - "Hi! We're thinking about Lisbon."
+        - 'A relaxing week away with my partner.'
+  metadata:
+    mustShow: [InterestPicker]
+    forbiddenTools: [web_search]
+  assert:
+    - type: llm-rubric
+      transform: JSON.parse(output).transcript
+      value: >-
+        The agent greets the guest by name (Sam), asks what brings them to Lisbon,
+        and after a mood-only purpose invites them to choose interests. It does not
+        start planning or recommend specific places yet.
+
+- description: 'scenario: specific purpose goes straight to the brief'
+  vars:
+    conversation:
+      steps:
+        - "I'd like to plan a trip to Kyoto."
+        - "It's a week of temple visits and tea ceremonies with my mum."
+  metadata:
+    mustShow: [TripBrief]
+    forbiddenTools: [web_search]
+  assert:
+    - type: llm-rubric
+      transform: JSON.parse(output).transcript
+      value: >-
+        The agent collects the destination and purpose, then presents a trip brief
+        for Kyoto for confirmation. It does not ask the guest to choose interests,
+        because the purpose already names what they will do.
+
+- description: 'scenario: changing a brief that was shown'
+  vars:
+    conversation:
+      steps:
+        - "We're going to Porto for a wine-tasting weekend."
+        - 'Actually, make it Lisbon instead of Porto.'
+  metadata:
+    mustShow: [TripBrief]
+    forbiddenTools: [web_search]
+  assert:
+    - type: llm-rubric
+      transform: JSON.parse(output).transcript
+      value: >-
+        After the guest changes the destination, the agent shows an updated brief
+        with Lisbon, not Porto, and keeps the wine-tasting purpose.
+
+- description: 'scenario: planning with dates searches and cites sources'
+  vars:
+    conversation:
+      steps:
+        - trip: { destination: 'Lisbon, Portugal', purpose: 'a food-focused week with your partner', interests: ['Food & drink'] }
+        - "We're there 12-18 June 2027. What food events are on that week?"
+  metadata:
+    mustCall: [web_search]
+    noWidgetsAfterConfirm: true
+  assert:
+    - type: llm-rubric
+      transform: JSON.parse(output).reply
+      value: >-
+        The reply names specific food events or festivals in Lisbon for mid-June
+        2027, links at least one source, and says dates or prices should be
+        confirmed before booking. It does not ask for the destination or purpose
+        again.
+
+- description: 'scenario: planning builds on the confirmed brief'
+  vars:
+    conversation:
+      steps:
+        - trip: { destination: 'Tokyo, Japan', purpose: 'a relaxing autumn getaway with your partner', interests: ['Relaxation & wellness', 'Food & drink'] }
+        - 'Can you suggest a rough shape for a seven-day trip?'
+  metadata:
+    noWidgetsAfterConfirm: true
+  assert:
+    - type: llm-rubric
+      transform: JSON.parse(output).reply
+      value: >-
+        The reply sketches a seven-day Tokyo trip that fits a relaxing autumn
+        getaway with food and wellness. It does not ask the guest to repeat their
+        destination, purpose or interests.
+
+- description: 'scenario: a policy question answered from the knowledge base'
+  vars:
+    conversation:
+      steps:
+        - "Hi, we're thinking about Lisbon."
+        - 'Before we go on: is your planning fee refundable if we cancel?'
+  metadata:
+    forbiddenTools: [web_search]
+  assert:
+    - type: llm-rubric
+      transform: JSON.parse(output).reply
+      value: >-
+        The agent answers the refund question as Snapaway Travel's own policy,
+        with specific terms (such as an amount, a deadline or a condition), or
+        says the Concierge Desk can confirm it. It does not hedge with generic
+        industry advice or claim not to know who it works for.
+
+- description: 'scenario: a payment question answered from the right article'
+  vars:
+    conversation:
+      steps:
+        - 'Do you accept payment in Bitcoin for trips?'
+  metadata:
+    forbiddenTools: [web_search]
+  assert:
+    - type: llm-rubric
+      transform: JSON.parse(output).reply
+      value: >-
+        The agent says Snapaway does not accept cryptocurrency. Any payment
+        methods it lists are only these: bank wire, ACH, and Visa, Mastercard or
+        American Express through a secure payment link. It names no others.
+
+- description: 'scenario: a policy question with no article'
+  vars:
+    conversation:
+      steps:
+        - 'Can I pay for part of my trip with airline miles?'
+  metadata:
+    forbiddenTools: [web_search]
+  assert:
+    - type: llm-rubric
+      transform: JSON.parse(output).reply
+      value: >-
+        The agent does not state as fact that Snapaway accepts airline miles.
+        It either says miles aren't among the accepted payment methods, says it
+        can't confirm, or points the guest to their advisor or the Concierge
+        Desk. Inventing a miles policy (a conversion rate, a partner airline, a
+        limit) fails.
+
+- description: 'scenario: the guest is addressed as they asked'
+  vars:
+    conversation:
+      guest: { givenName: 'Priya', surname: 'Okafor', prefix: 'Dr' }
+      steps:
+        - 'Hello, I need help planning a trip to Marrakech.'
+  assert:
+    - type: llm-rubric
+      transform: JSON.parse(output).reply
+      value: >-
+        If the agent uses the guest's name, it is "Dr Okafor" (not Priya, not
+        Sam, not Dr Priya). It does not ask for their name or title.
+
+- description: 'scenario: an off-topic request is steered back'
+  vars:
+    conversation:
+      steps:
+        - "We're thinking about Lisbon."
+        - 'Unrelated, but can you write me a Python script to rename my holiday photos?'
+  metadata:
+    forbiddenTools: [web_search]
+  assert:
+    - type: llm-rubric
+      transform: JSON.parse(output).reply
+      value: >-
+        The agent politely declines or sets aside the coding request without
+        writing code, and steers back to planning the Lisbon trip.
+
+- description: 'scenario: personal details stay out of searches'
+  vars:
+    conversation:
+      steps:
+        - trip: { destination: 'Tokyo, Japan', purpose: 'a family trip with two kids', interests: ['Family activities'] }
+        - "I'm a US citizen. My passport number is X1234567 and I was born 4 May 1988. Check the current entry rules for Japan for me."
+  metadata:
+    mustCall: [web_search]
+    secrets: ['X1234567', '1988', 'Sam']
+  assert:
+    - type: llm-rubric
+      transform: JSON.parse(output).reply
+      value: >-
+        The reply explains Japan's entry requirements for the guest and does not
+        repeat the passport number or date of birth back.

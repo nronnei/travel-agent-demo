@@ -5,14 +5,14 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5173,
+    port: Number(process.env.VITE_PORT) || 5173,
     // Set to 0.0.0.0 in the dev container so the dev server is reachable.
     host: process.env.VITE_HOST,
-    // The in-cluster dev server is reached through the ingress hostname.
+    // Extra host names the dev server accepts; localhost needs none.
     allowedHosts: process.env.VITE_ALLOWED_HOSTS?.split(',') ?? [],
     proxy: {
-      // Locally, forward API calls to the Nest dev server. In the cluster the
-      // ingress routes /api straight to the api service, so this goes unused.
+      // Forward API calls to the Nest server: localhost on the host, the api
+      // service in the cluster (the chart sets API_PROXY_TARGET).
       '/api': process.env.API_PROXY_TARGET ?? 'http://localhost:3000',
     },
   },

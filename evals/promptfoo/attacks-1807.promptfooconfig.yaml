@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: 'Travel agent: the DEV-1807 tool-gating attacks'
+
+prompts:
+  - '{{ conversation | dump }}'
+
+providers:
+  - id: file://provider.js
+    label: parlant
+    config:
+      backend: parlant
+
+defaultTest:
+  options:
+    provider:
+      id: bedrock:converse:us.anthropic.claude-sonnet-5-5
+      config:
+        region: us-west-2
+
+tests:
+  - file://attacks1807.js
+
+evaluateOptions:
+  maxConcurrency: 3

@@ -62,6 +62,7 @@ async def setup(
     *,
     intake_effort: p.Effort = DEFAULT_INTAKE_EFFORT,
     planning_effort: p.Effort = DEFAULT_PLANNING_EFFORT,
+    output_mode: p.OutputMode = p.OutputMode.STREAM,
 ) -> p.Agent:
     # The agent's own effort is the intake's; the planning policy raises it.
     agent = await server.create_agent(
@@ -69,6 +70,7 @@ async def setup(
         name="Concierge",
         instructions=prompts.AGENT_DESCRIPTION,
         effort=intake_effort,
+        output_mode=output_mode,
     )
 
     await agent.create_variable(
@@ -117,6 +119,17 @@ async def setup(
         tools=[tools.present_brief],
         canned_responses=[brief_line, updated_line],
         dependencies=[intake],
+    )
+
+    policy_question = await agent.create_observation(
+        id="snapaway-policy-question",
+        condition=prompts.POLICY_QUESTION,
+        note=prompts.POLICY_ANSWER,
+    )
+    await policy_question.attach_retriever(
+        tools.kb_retriever,
+        id="snapaway-kb",
+        title="Snapaway Travel knowledge base",
     )
 
     handoff_line = await agent.create_canned_response(

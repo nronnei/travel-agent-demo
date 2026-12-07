@@ -1,0 +1,3 @@
+[secrets]
+ANTHROPIC_API_KEY      = { default = "sk-ant-..." }
+LANGGRAPH_INTAKE_MODEL = { default = "claude-haiku-5-5" }

@@ -47,6 +47,7 @@ Deployment's rollout strategy, e.g. Recreate for a ReadWriteOnce volume), and an
 .values.probe, if set, replaces the httpGet on .values.healthPath in all three probes
 (e.g. tcpSocket: {port: http}).
 Entries in .values.env override the computed "env".
+.values.podAnnotations, if set, are added to the pod template (a changed value rolls the pods).
 */}}
 {{- define "travel-agent.deployment" -}}
 {{- $root := .root -}}
@@ -73,6 +74,10 @@ spec:
       labels:
         {{- include "travel-agent.labels" $root | nindent 8 }}
         app.kubernetes.io/component: {{ .component }}
+      {{- with $v.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
     spec:
       {{- with $v.podSecurityContext }}
       securityContext:
@@ -94,7 +99,7 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .initContainers }}
+      {{- with concat ($v.extraInitContainers | default list) (.initContainers | default list) }}
       initContainers:
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -174,20 +179,18 @@ spec:
       targetPort: http
 {{- end }}
 
-{{/* The environment's CNPG cluster (templates/postgres.yaml). Expects the root context. */}}
+{{/* The release's plain Postgres Service (templates/postgres.yaml). Expects the root context. */}}
 {{- define "travel-agent.postgresClusterName" -}}
 {{- printf "%s-db" (include "travel-agent.fullname" .) | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
-Connection settings for a backend's own database in the cluster: its role's password
-from the basic-auth Secret, a URL built from it, and the cluster CA for verifying the
-server. Expects (dict "root" $ "component" "langgraph" "prefix" "LANGGRAPH_"), plus an
-optional "urlName" (the URL's env var; default <prefix>DATABASE_URL) and "query" (appended
-to the URL, e.g. "sslmode=verify-full&sslrootcert=/etc/postgres-ca/ca.crt" for clients
-that don't read <prefix>DATABASE_SSL_ROOT_CERT); returns YAML with "secretEnv", "env",
-"volume" and "mount", for fromYaml.
-The API instead reads the operator's <cluster>-app Secret (templates/api.yaml).
+Connection settings for a backend's own database: its role's password from the
+basic-auth Secret and a URL built from it. Expects (dict "root" $ "component" "langgraph"
+"prefix" "LANGGRAPH_"), plus an optional "urlName" (the URL's env var; default
+<prefix>DATABASE_URL); returns YAML with "secretEnv" and "env", for fromYaml. Plain text:
+callers that run our own code also set its <prefix>DATABASE_SSL_DISABLED switch.
+The API instead reads the <cluster>-app Secret (templates/api.yaml).
 */}}
 {{- define "travel-agent.postgresConnection" -}}
 {{- $cluster := include "travel-agent.postgresClusterName" .root -}}
@@ -197,24 +200,7 @@ secretEnv:
     secret: {{ printf "%s-%s" $cluster .component }}
     key: password
 env:
-  {{ .urlName | default (printf "%sDATABASE_URL" .prefix) }}: {{ printf "postgresql://%s:$(%s)@%s-rw:5432/%s%s" .component $password $cluster .component (ternary (printf "?%s" .query) "" (not (empty .query))) | quote }}
-  {{ .prefix }}DATABASE_SSL_ROOT_CERT: /etc/postgres-ca/ca.crt
-{{ include "travel-agent.postgresCaMounts" .root }}
-{{- end }}
-
-{{/* The cluster CA volume and its mount, as YAML "volume" and "mount" keys. Expects the root context. */}}
-{{- define "travel-agent.postgresCaMounts" -}}
-volume:
-  name: postgres-ca
-  secret:
-    secretName: {{ include "travel-agent.postgresClusterName" . }}-ca
-    items:
-      - key: ca.crt
-        path: ca.crt
-mount:
-  name: postgres-ca
-  mountPath: /etc/postgres-ca
-  readOnly: true
+  {{ .urlName | default (printf "%sDATABASE_URL" .prefix) }}: {{ printf "postgresql://%s:$(%s)@%s:5432/%s" .component $password $cluster .component | quote }}
 {{- end }}
 
 {{/*
@@ -239,8 +225,7 @@ Add "anthropic" true for services that call Anthropic through its SDK (langgraph
 {{- $_ := set $env "OTEL_TRACES_SAMPLER" $o.tracesSampler -}}
 {{- $_ := set $env "OTEL_METRIC_EXPORT_INTERVAL" (toString $o.metricExportIntervalMs) -}}
 {{- if .anthropic -}}
-{{- /* The anthropic SDKs trace their own calls; keep them to metadata (their default) explicitly. */ -}}
-{{- $_ := set $env "ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE" "metadata_only" -}}
+{{- $_ := set $env "ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE" $o.anthropicContentMode -}}
 {{- end -}}
 {{- if eq .runtime "node" -}}
 {{- $_ := set $env "OTEL_EXPORTER_OTLP_ENDPOINT" $endpoint -}}

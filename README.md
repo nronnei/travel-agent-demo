@@ -1,14 +1,17 @@
 # Travel Agent
 
-TypeScript monorepo: a Chakra UI v3 frontend and a NestJS (Fastify) API, on Node 26,
-deployed to the homelab k3s cluster with Helm.
+TypeScript monorepo: a Chakra UI v3 frontend and a NestJS (Fastify) API on Node 26, plus
+the same travel agent built three ways (Inkeep, Parlant, LangGraph) for comparing agent
+frameworks. It runs on the tilt-workspace k3d cluster.
 
 ```
 apps/api          NestJS 12 + @nestjs/platform-fastify   → /api/*
 apps/web          Vite 8 + React 19 + Chakra UI v3       → /
+apps/agents       Inkeep project/agent definitions
+apps/parlant      the agent on Parlant (Python)
+apps/langgraph    the agent on LangGraph.js
 packages/shared   zod schemas + types used by both apps
-deploy/helm       Helm chart (generic defaults + values-dev.yaml for Tilt)
-Tiltfile          in-cluster dev loop with live sync
+deploy/helm       Helm chart, plus values for the workspace's tilt-postgres
 ```
 
 npm workspaces link the packages; Turborepo orchestrates tasks and prunes the repo
@@ -16,21 +19,72 @@ for Docker builds.
 
 ## Setup
 
+1. Clone tilt-workspace next to this repo (`../tilt-workspace`), and run
+   `make -C ../tilt-workspace tools` once.
+2. `mise install && npm install`
+3. `aws sso login --profile workload-dev`
+
+## Running it
+
 ```sh
-mise install    # node 26 + tilt (see mise.toml)
-npm install
+make up BACKEND=langgraph       # inkeep (default), parlant or langgraph
 ```
 
-## Local development
+This runs the workspace Tilt with this app and the lgtm stack (Grafana), in your
+`tilt-<user>` namespace. It needs the AWS VPN on, since charts and images come from Harbor.
+Add other workspace apps to the same session with `APPS="fraud-platform ..."`.
+
+- **Switch backends** while it runs: `make switch BACKEND=parlant`. Tilt reloads and
+  removes the old backend's workloads; its data stays.
+- **Stop** with Ctrl-C. **Start this app's data over** with `make wipe` (Tilt stopped).
+- **Don't run `make down`** unless you mean it: it deletes the whole k3d cluster, every
+  workspace app's data included. `tilt down` deletes the whole namespace.
+
+| What                                                                    | URL                                          |
+| :---------------------------------------------------------------------- | :------------------------------------------- |
+| Tilt UI                                                                 | http://localhost:10350                       |
+| App                                                                     | http://localhost:3810                        |
+| API health                                                              | http://localhost:3800/api/health             |
+| Postgres (`psql -h localhost -p 3820 -U postgres`, password `postgres`) | localhost:3820                               |
+| Parlant / LangGraph (when selected)                                     | http://localhost:3830, http://localhost:3840 |
+| Inkeep API / manage UI (when selected)                                  | http://localhost:3850, http://localhost:3860 |
+| Grafana (cost dashboard: "Travel agent: cost by backend")               | http://localhost:3200                        |
+
+The Tilt setup lives in `../tilt-workspace/tiltfiles/agent-framework-demo`. Edits under
+`src/` sync into the running pods; dependency changes rebuild the image.
+`docs/observability.md` covers telemetry, `docs/agent-frameworks.md` the backends.
+
+**If pods hang after a Podman restart**: the k3d registry and the cluster's Service
+routing don't always come back. Run `podman start k3d-localdev`, then
+`k3d cluster stop localdev && k3d cluster start localdev`.
+
+## Configuration
+
+Config is declared in [`fnox.toml`](./fnox.toml) and resolved by [fnox](https://fnox.jdx.dev/)
+through your SSO session: vendor keys from Secrets Manager (`snappt/localdev/agent-framework-demo`),
+model and effort settings from SSM (`/snappt/localdev/agent-framework-demo/`), and local
+wiring as plain defaults. Personal overrides go in the gitignored `fnox.local.toml`
+(start from `fnox.local.toml.example`).
+
+| Task                                                        | Command                                                           |
+| :---------------------------------------------------------- | :---------------------------------------------------------------- |
+| See what's set                                              | `make config-show`                                                |
+| Create the secret and parameters (once, needs write access) | `make config-create TILT_FNOX_PROFILE=<profile>`                  |
+| Change keys or parameters                                   | `make config-update KEYS="TAVILY_API_KEY LANGGRAPH_INTAKE_MODEL"` |
+| Delete them                                                 | `make config-delete`                                              |
+| `.env` for docker compose or `npm run dev`                  | `make env`                                                        |
+
+## Local development on the host
 
 ```sh
+make env        # once, and after config changes
 npm run dev     # shared (tsc --watch), api on :3000, web on :5173
 ```
 
-Vite proxies `/api` to the API, so the browser only ever talks to one origin.
-
-Other tasks run across every workspace through Turbo: `npm run build`, `lint`,
-`typecheck`, `test`. Use `npm run test:e2e -w @travel-agent/api` for API e2e tests.
+Vite proxies `/api` to the API, so the browser only ever talks to one origin. Host ports
+don't clash with the cluster's. Other tasks run across every workspace through Turbo:
+`npm run build`, `lint`, `typecheck`, `test`. Use `npm run test:e2e -w @travel-agent/api`
+for API e2e tests.
 
 ## Chat agent (Inkeep)
 
@@ -49,11 +103,10 @@ docker-compose    inkeep-* services: agents API (:3002), visual builder (:3001),
                   Doltgres, SpiceDB
 ```
 
-First-time setup:
+On the host, outside the cluster:
 
 ```sh
-./scripts/init-env.sh                         # writes .env with generated secrets
-$EDITOR .env                                  # set ANTHROPIC_API_KEY
+make env                                      # .env from fnox plus generated Inkeep secrets
 docker compose up -d inkeep-agents-manage-ui  # Inkeep stack + its dependencies
 npm run push -w @travel-agent/agents          # load the agent into Inkeep
 npm run dev
@@ -66,98 +119,34 @@ a root `overrides` entry keeps them on zod 4.5, since zod 4.6 breaks Inkeep 0.80
 
 ## Database
 
-Each environment has one Postgres cluster, `travel-agent-db`, run by the homelab's
-CloudNativePG operator and declared by the chart (`postgres.enabled`). Inside it,
-each service has its own database and role, and can reach only that one:
+In the cluster, the app uses one plain Postgres, `travel-agent-db` (the workspace's
+tilt-postgres chart, values in `deploy/helm/tilt-postgres-values.yaml`). Its init SQL gives
+each service its own database and role; each role's password is `<role>-local`, and
+connections are plain text, so this setup is local-only.
 
-| Database | Used by | Credentials |
-| :--- | :--- | :--- |
-| `api` | the API: one schema per area (`intake` so far) | `travel-agent-db-app`, made by the operator |
-| `langgraph` | LangGraph checkpoints | `travel-agent-db-langgraph` (basic-auth) |
-| `parlant` | Parlant sessions and customers | `travel-agent-db-parlant` (basic-auth) |
+| Database            | Used by                                        |
+| :------------------ | :--------------------------------------------- |
+| `api`               | the API: one schema per area (`intake` so far) |
+| `langgraph`         | LangGraph checkpoints                          |
+| `parlant`           | Parlant sessions and customers                 |
+| `inkeep`, `spicedb` | Inkeep's run DB and SpiceDB's datastore        |
 
-- **Dev:** Tilt makes the two basic-auth Secrets from `LANGGRAPH_DB_PASSWORD` and
-  `PARLANT_DB_PASSWORD` in `.env` (older `.env` files need them added:
-  `openssl rand -hex 32`). In prod, only the API's database exists so far.
-- **Status:** `kubectl -n travel-agent-dev get cluster travel-agent-db`, or
-  `kubectl cnpg status travel-agent-db -n travel-agent-dev`.
-- **Wiping dev:** neither `tilt down` nor `helm uninstall` deletes the cluster.
-  Delete it by hand: `kubectl -n travel-agent-dev delete cluster travel-agent-db`.
 - **Schema changes (API):** edit `apps/api/src/database/schema/`, then
   `npm run db:generate -w @travel-agent/api`. The API applies migrations at
   startup. See `apps/api/src/database/README.md`.
-- **Locally** (`npm run dev`), nothing needs Postgres: without `DATABASE_URL` the
+- **On the host** (`npm run dev`), nothing needs Postgres: without `DATABASE_URL` the
   API keeps intake in memory, LangGraph uses SQLite and Parlant its local store.
 - Intake records are deleted after 7 days with no activity (`INTAKE_RETENTION_DAYS`).
-  LangGraph checkpoints and Parlant sessions have no retention yet, so their
-  databases stay off in prod.
+  LangGraph checkpoints and Parlant sessions have no retention yet.
 
 ## Containers
 
 Each app has a multi-stage Dockerfile, built from the repo root:
 
-- `dev` — runs the watchers; used by Tilt
-- `runtime` — production image (`node:26-alpine` for the API, `nginx-unprivileged` for web)
+- `dev`: runs the watchers; used by Tilt
+- `runtime`: production image (`node:26-alpine` for the API, `nginx-unprivileged` for web)
 
 ```sh
-docker compose up --build     # production images on :3000 / :8080
-                              # (WEB_PORT=8081 if 8080 is taken)
+make env
+docker compose up --build     # production images: API on :4500, web on :4510
 ```
-
-## Homelab cluster
-
-The chart here is generic. Everything specific to the homelab cluster (hostname, TLS,
-image repositories, node placement, Inkeep URL) lives in the homelab repo:
-`helm-values/travel-agent.yaml`, plus `travel-agent-dev.yaml` for the dev loop. Both
-`tilt up` and `npm run deploy` expect the homelab repo at `../../homelab`. Set
-`HOMELAB_DIR` if it's somewhere else.
-
-| | Namespace | URL |
-| :--- | :--- | :--- |
-| Release (`npm run deploy`) | `travel-agent` | https://travel.honnei.house |
-| Dev loop (`tilt up`) | `travel-agent-dev` | https://travel-dev.honnei.house |
-
-Cilium ingress routes `/api` to the API and everything else to web. TLS uses the homelab's
-Let's Encrypt wildcard cert, and external-dns publishes the records. Images go to
-`code.honnei.house/admin/travel-agent-{api,web}` and are built amd64-only. The homelab
-values pin pods to amd64 nodes, since amalthea and adrastea are arm64.
-
-One-time registry login (Gitea credentials):
-
-```sh
-docker login code.honnei.house
-helm registry login code.honnei.house
-```
-
-**Dev loop:**
-
-```sh
-tilt up
-```
-
-This builds the `dev` images, pushes them, and helm-deploys into `travel-agent-dev` with
-the homelab values plus `values-dev.yaml`. Edits under `src/` sync into the running pods
-and hot-reload. Changes to `package.json` or the lockfile trigger a full image rebuild.
-`tilt down` only removes the dev deployment.
-
-Pick the chat backend with `tilt up -- --chat-backend=inkeep|parlant|langgraph` (default
-`inkeep`); only that one is deployed, and the others' workloads are removed while their
-data stays. Inkeep runs from its published images with its own databases in the dev
-cluster, and its manage UI is on `localhost:3003`. OpenTelemetry export is on by default,
-to your cluster's collector (`--otel-upstream=<url>`; `--otel=off` turns it off).
-`docs/observability.md` lists what the cluster needs, and **Cost** in
-`docs/agent-frameworks.md` covers the cost dashboard. Set `HOMELAB_DIR` when running Tilt
-from a git worktree.
-
-**Release-style deploy:**
-
-```sh
-npm run deploy
-```
-
-This runs `scripts/publish.sh`, which builds the `runtime` images and tags them with the
-git SHA, then publishes the chart to `oci://code.honnei.house/admin/travel-agent` as
-`<chart version>-g<sha>`. The chart's image tags default to its appVersion (the SHA), so
-each chart version pins its images. The script then runs `helm upgrade --install` with
-that version and the homelab values. Use `scripts/publish.sh` alone to publish without
-deploying.

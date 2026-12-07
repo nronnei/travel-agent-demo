@@ -6,7 +6,6 @@ coverage
 *.log
 .env
 .env.*
-!.env.example
 .DS_Store
 .idea
 .vscode/*
@@ -15,3 +14,5 @@ coverage
 # Claude Code session worktrees (each is its own git checkout)
 .claude/worktrees/
 .tilt/
+
+fnox.local.toml

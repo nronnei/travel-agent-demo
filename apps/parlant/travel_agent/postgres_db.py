@@ -74,15 +74,22 @@ CREATE INDEX IF NOT EXISTS parlant_documents_doc_idx
 """
 
 
-def ssl_context(dsn: str, ca_file: str | None) -> ssl.SSLContext | bool:
+def ssl_context(dsn: str, ca_file: str | None, *, plaintext: bool = False) -> ssl.SSLContext | bool:
     """TLS that fails closed: verify against the CA (host name included) when one
-    is given, plain text only to a local database, and refuse anything else.
+    is given, plain text only to a local database or with ``plaintext`` on (only
+    the local Tilt chart sets it), and refuse anything else.
     asyncpg's default (``prefer``) would encrypt without verifying."""
     parsed = urlparse(dsn)
     if "sslmode" in (parsed.query or ""):
         raise ValueError(
             "Remove sslmode from the database URL: TLS is set by PARLANT_DATABASE_SSL_ROOT_CERT"
         )
+    if plaintext and ca_file:
+        raise ValueError(
+            "Set either PARLANT_DATABASE_SSL_ROOT_CERT or the plaintext switch, not both"
+        )
+    if plaintext:
+        return False
     if ca_file:
         context = ssl.create_default_context(cafile=ca_file)
         context.check_hostname = True
@@ -109,11 +116,12 @@ class PostgresDocumentDatabase(DocumentDatabase):
         dsn: str,
         ssl_root_cert: str | None = None,
         *,
+        plaintext: bool = False,
         pushdown_fields: frozenset[str] = DEFAULT_PUSHDOWN_FIELDS,
         max_connections: int = 5,
     ) -> None:
         self._dsn = dsn
-        self._ssl = ssl_context(dsn, ssl_root_cert)
+        self._ssl = ssl_context(dsn, ssl_root_cert, plaintext=plaintext)
         self._pushdown_fields = pushdown_fields
         self._max_connections = max_connections
         self._pool: asyncpg.Pool | None = None

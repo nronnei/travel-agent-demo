@@ -10,7 +10,11 @@ import { ConfigService } from '@nestjs/config';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { Pool } from 'pg';
-import { runMigrations, waitForDatabase, type RetryOptions } from './migrate.js';
+import {
+  runMigrations,
+  waitForDatabase,
+  type RetryOptions,
+} from './migrate.js';
 import * as schema from './schema/index.js';
 import { sslOptions } from './ssl-options.js';
 
@@ -32,18 +36,21 @@ const logger = new Logger('Database');
 export async function openPool(
   url: string,
   caFile: string | undefined,
+  plaintext: boolean,
   retry?: RetryOptions,
 ): Promise<Pool> {
   const pool = new Pool({
     connectionString: url,
     max: 5,
-    ssl: sslOptions(url, caFile, 'DATABASE_SSL_ROOT_CERT'),
+    ssl: sslOptions(url, caFile, 'DATABASE_SSL_ROOT_CERT', plaintext),
   });
   pool.on('error', (err) => logger.error(`Idle client error: ${err.message}`));
   try {
     await waitForDatabase(pool, {
       onRetry: (err, delay) =>
-        logger.warn(`Postgres not reachable yet (${err.message}); retrying in ${delay / 1000}s`),
+        logger.warn(
+          `Postgres not reachable yet (${err.message}); retrying in ${delay / 1000}s`,
+        ),
       ...retry,
     });
     await runMigrations(pool);
@@ -73,7 +80,11 @@ class PoolShutdown implements OnApplicationShutdown {
       useFactory: (config: ConfigService) => {
         const url = config.get<string>('DATABASE_URL');
         if (!url) return null;
-        return openPool(url, config.get<string>('DATABASE_SSL_ROOT_CERT') || undefined);
+        return openPool(
+          url,
+          config.get<string>('DATABASE_SSL_ROOT_CERT') || undefined,
+          config.get<string>('DATABASE_SSL_DISABLED') === 'true',
+        );
       },
     },
     {

@@ -19,10 +19,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "docker:build": "./scripts/docker-build.sh",
-    "deploy": "./scripts/deploy.sh",
-    "k8s:dev": "tilt up",
-    "agents:push:dev": "./scripts/push-agents.sh dev",
-    "agents:push:prod": "./scripts/push-agents.sh prod"
+    "k8s:dev": "make up",
+    "agents:push:dev": "./scripts/push-agents.sh dev"
   },
   "devDependencies": {
     "@opentelemetry/api": "^1.10.0",

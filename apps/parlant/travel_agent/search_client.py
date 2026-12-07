@@ -11,6 +11,8 @@ import os
 import httpx
 from pydantic import BaseModel
 
+from .otel_context import inject_trace_context
+
 # The API's SEARCH_CLIENT_HEADER (packages/shared/src/search.ts).
 SEARCH_CLIENT_HEADER = "x-search-client"
 
@@ -38,7 +40,12 @@ class SearchClient:
         headers = {SEARCH_CLIENT_HEADER: "parlant"}
         if token:
             headers["authorization"] = f"Bearer {token}"
-        self._http = httpx.AsyncClient(base_url=base_url, headers=headers, timeout=timeout)
+        self._http = httpx.AsyncClient(
+            base_url=base_url,
+            headers=headers,
+            timeout=timeout,
+            event_hooks={"request": [inject_trace_context]},
+        )
 
     @classmethod
     def from_env(cls) -> "SearchClient":

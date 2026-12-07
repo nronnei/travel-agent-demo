@@ -7,6 +7,8 @@
   "PARLANT_AGENT_ID" .Values.parlant.agentId
   "PARLANT_INTAKE_EFFORT" .Values.parlant.effort.intake
   "PARLANT_PLANNING_EFFORT" .Values.parlant.effort.planning
+  "PARLANT_MODEL_PROVIDER" .Values.parlant.modelProvider
+  "AWS_REGION" .Values.parlant.bedrock.region
   "INTAKE_API_URL" (printf "http://%s:%v" (include "travel-agent.componentName" (dict "root" . "component" "api")) .Values.api.service.port)
 -}}
 {{- $home := dict "name" "parlant-home" -}}
@@ -24,8 +26,7 @@
 {{- $db := fromYaml (include "travel-agent.postgresConnection" (dict "root" . "component" "parlant" "prefix" "PARLANT_")) -}}
 {{- $env = merge $env $db.env -}}
 {{- $secretEnv = $db.secretEnv -}}
-{{- $volumes = append $volumes $db.volume -}}
-{{- $mounts = append $mounts $db.mount -}}
+{{- $_ := set $env "PARLANT_DATABASE_SSL_DISABLED" "true" -}}
 {{- end -}}
 {{- $_ := include "travel-agent.otelEnv" (dict "root" . "env" $env "service" "travel-agent-parlant" "runtime" "parlant" "anthropic" true) -}}
 {{ include "travel-agent.deployment" (merge (dict "env" $env "envFromSecret" .Values.parlant.existingSecret "volumes" $volumes "volumeMounts" $mounts "secretEnv" $secretEnv) $ctx) }}
@@ -53,4 +54,29 @@ spec:
   resources:
     requests:
       storage: {{ .Values.parlant.persistence.size }}
+{{- end }}
+{{- if and .Values.parlant.enabled .Values.parlant.egressPolicy.enabled }}
+---
+{{- /*
+Proves Parlant runs on Bedrock alone: every destination is allowed except the
+blocked ranges (by default the Anthropic API and Voyage).
+*/}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "travel-agent.componentName" (dict "root" . "component" "parlant") }}-egress
+  labels:
+    {{- include "travel-agent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: parlant
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "travel-agent.selectorLabels" (dict "root" . "component" "parlant") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- toYaml .Values.parlant.egressPolicy.blockedCidrs | nindent 14 }}
 {{- end }}

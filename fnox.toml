@@ -1,0 +1,33 @@
+if_missing = "error"
+
+[providers.ps]
+type   = "aws-ps"
+region = "us-west-2"
+prefix = "/snappt/localdev/agent-framework-demo/"
+
+[providers.sm]
+type   = "aws-sm"
+region = "us-west-2"
+
+[secrets]
+ANTHROPIC_API_KEY = { provider = "sm", value = "snappt/localdev/agent-framework-demo", json_path = "ANTHROPIC_API_KEY" }
+TAVILY_API_KEY    = { provider = "sm", value = "snappt/localdev/agent-framework-demo", json_path = "TAVILY_API_KEY", if_missing = "warn" }
+VOYAGE_API_KEY    = { provider = "sm", value = "snappt/localdev/agent-framework-demo", json_path = "VOYAGE_API_KEY", if_missing = "warn" }
+
+LANGGRAPH_INTAKE_MODEL   = { provider = "ps", value = "LANGGRAPH_INTAKE_MODEL" }
+LANGGRAPH_PLANNING_MODEL = { provider = "ps", value = "LANGGRAPH_PLANNING_MODEL" }
+PARLANT_INTAKE_EFFORT    = { provider = "ps", value = "PARLANT_INTAKE_EFFORT" }
+PARLANT_PLANNING_EFFORT  = { provider = "ps", value = "PARLANT_PLANNING_EFFORT" }
+SEARCH_DAILY_LIMIT       = { provider = "ps", value = "SEARCH_DAILY_LIMIT" }
+
+INTAKE_API_TOKEN      = { default = "local-intake-token" }
+SEARCH_API_TOKEN      = { default = "local-search-token" }
+LANGGRAPH_API_TOKEN   = { default = "local-langgraph-token" }
+
+INKEEP_AGENTS_API_URL    = { default = "http://127.0.0.1:3002" }
+INKEEP_TENANT_ID         = { default = "default" }
+INKEEP_PROJECT_ID        = { default = "travel-agent" }
+INKEEP_AGENT_ID          = { default = "travel-agent" }
+INTAKE_API_URL           = { default = "http://host.docker.internal:3000" }
+LANGGRAPH_API_URL        = { default = "http://127.0.0.1:8900" }
+LANGGRAPH_INTAKE_API_URL = { default = "http://127.0.0.1:3000" }

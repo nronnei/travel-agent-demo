@@ -3,7 +3,6 @@
 {{- $env := dict
       "API_UPSTREAM" $apiUrl
       "API_PROXY_TARGET" $apiUrl
-      "VITE_ALLOWED_HOSTS" .Values.ingress.host
 -}}
 {{ include "travel-agent.deployment" (merge (dict "env" $env) $ctx) }}
 ---
