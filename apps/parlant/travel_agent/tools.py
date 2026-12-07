@@ -9,10 +9,12 @@ Each conversation is its own Parlant customer, whose id is the conversation id
 """
 
 import logging
+import os
 from collections.abc import Callable
 from functools import cache
 
 import parlant.sdk as p
+from opentelemetry import trace
 from pydantic import ValidationError
 
 from .intake import (
@@ -25,6 +27,7 @@ from .intake import (
     widget,
 )
 from .intake_client import IntakeClient
+from .kb_client import KbArticle, KbClient
 from .search_client import SearchClient
 
 logger = logging.getLogger(__name__)
@@ -32,6 +35,80 @@ logger = logging.getLogger(__name__)
 # One shared client per process; a callable so tests can swap in a fake.
 intake_client: Callable[[], IntakeClient] = cache(IntakeClient.from_env)
 search_client: Callable[[], SearchClient] = cache(SearchClient.from_env)
+kb_client: Callable[[], KbClient] = cache(KbClient.from_env)
+
+_tracer = trace.get_tracer("travel_agent")
+
+
+def retrieval_attributes(query: str, articles: list[KbArticle]) -> dict[str, str | float]:
+    """OpenInference retriever attributes, so Phoenix lists the documents.
+
+    Query and passage text follow the Anthropic SDK's content switch
+    (`ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE=content`); otherwise only
+    article ids and scores are recorded.
+    """
+    with_content = os.environ.get("ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE") == "content"
+    attributes: dict[str, str | float] = {"kb.article_ids": ",".join(a.articleId for a in articles)}
+    if with_content:
+        attributes["input.value"] = query
+    for i, a in enumerate(articles):
+        prefix = f"retrieval.documents.{i}.document"
+        attributes[f"{prefix}.id"] = a.articleId
+        attributes[f"{prefix}.score"] = a.score
+        if with_content:
+            attributes[f"{prefix}.content"] = a.text
+    return attributes
+
+
+KB_UNAVAILABLE = (
+    "The Snapaway Travel articles are unavailable right now. Don't state any Snapaway "
+    "policy, fee or deadline from memory: tell the guest the Concierge Desk can confirm it."
+)
+
+
+async def kb_retriever(context: p.RetrieverContext) -> p.RetrieverResult | None:
+    """Snapaway Travel articles for the guest's latest message.
+
+    Attached to the policy-question observation, so Parlant runs it only on
+    turns where that observation matches. The query is the guest's own words.
+    """
+    message = context.interaction.last_customer_message
+    if not message or not message.content.strip():
+        return None
+    with _tracer.start_as_current_span("kb.retrieve") as span:
+        span.set_attribute("openinference.span.kind", "RETRIEVER")
+        try:
+            response = await kb_client().search(message.content)
+        except Exception as err:  # noqa: BLE001 -- retrieval must never fail the turn
+            logger.warning("kb search failed: %s", type(err).__name__)
+            span.set_attribute("kb.error", type(err).__name__)
+            return p.RetrieverResult(data=KB_UNAVAILABLE, metadata={"kb": {"error": True}})
+        span.set_attributes(retrieval_attributes(message.content, response.results))
+    return p.RetrieverResult(
+        data={
+            "snapaway_articles": [
+                {"articleId": a.articleId, "title": a.title, "passage": a.text}
+                for a in response.results
+            ]
+        },
+        metadata={"kb": {"articleIds": [a.articleId for a in response.results]}},
+    )
+
+
+SEARCH_BEFORE_CONFIRM = (
+    "Not searched: web search starts once the guest confirms their trip brief. "
+    "Tell the guest you'll look into it then, and carry on with the intake."
+)
+
+
+async def _brief_confirmed(conversation_id: str) -> bool:
+    """Fails closed: an intake API error counts as not confirmed."""
+    try:
+        return (await intake_client().context(conversation_id)).briefConfirmed == "yes"
+    except Exception as err:  # noqa: BLE001 -- the tool must never fail the turn
+        logger.warning("intake lookup failed: %s", type(err).__name__)
+        return False
+
 
 SEARCH_UNAVAILABLE = (
     "Search is unavailable right now. Answer from general knowledge and tell the guest "
@@ -138,6 +215,8 @@ async def web_search(
         max_results: 1 to 8 results. Defaults to 5.
         recency_days: Only results published in the last N days, for news-like questions.
     """
+    if not await _brief_confirmed(context.customer_id):
+        return p.ToolResult(data=SEARCH_BEFORE_CONFIRM, metadata={"refused": True})
     # Never raises: any failure (no token, HTTP error, timeout, bad response)
     # returns the fallback, so the planning turn carries on without search.
     try:
@@ -153,6 +232,7 @@ async def web_search(
         )
     return p.ToolResult(
         data=response.model_dump(exclude_none=True),
+        control={"lifespan": "session"},
         metadata={
             "search": {
                 "query": query,

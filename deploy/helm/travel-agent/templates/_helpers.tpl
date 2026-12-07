@@ -47,6 +47,7 @@ Deployment's rollout strategy, e.g. Recreate for a ReadWriteOnce volume), and an
 .values.probe, if set, replaces the httpGet on .values.healthPath in all three probes
 (e.g. tcpSocket: {port: http}).
 Entries in .values.env override the computed "env".
+.values.podAnnotations, if set, are added to the pod template (a changed value rolls the pods).
 */}}
 {{- define "travel-agent.deployment" -}}
 {{- $root := .root -}}
@@ -73,6 +74,10 @@ spec:
       labels:
         {{- include "travel-agent.labels" $root | nindent 8 }}
         app.kubernetes.io/component: {{ .component }}
+      {{- with $v.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
     spec:
       {{- with $v.podSecurityContext }}
       securityContext:
@@ -220,8 +225,7 @@ Add "anthropic" true for services that call Anthropic through its SDK (langgraph
 {{- $_ := set $env "OTEL_TRACES_SAMPLER" $o.tracesSampler -}}
 {{- $_ := set $env "OTEL_METRIC_EXPORT_INTERVAL" (toString $o.metricExportIntervalMs) -}}
 {{- if .anthropic -}}
-{{- /* The anthropic SDKs trace their own calls; keep them to metadata (their default) explicitly. */ -}}
-{{- $_ := set $env "ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE" "metadata_only" -}}
+{{- $_ := set $env "ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE" $o.anthropicContentMode -}}
 {{- end -}}
 {{- if eq .runtime "node" -}}
 {{- $_ := set $env "OTEL_EXPORTER_OTLP_ENDPOINT" $endpoint -}}

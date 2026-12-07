@@ -6,6 +6,8 @@ api:
   env:
     # A lower best-effort cap for dev; the hard ceiling is the Tavily plan.
     SEARCH_DAILY_LIMIT: '100'
+    KB_KNOWLEDGE_BASE_ID: BWJBTBFEJV
+    AWS_REGION: us-west-2
   resources:
     limits:
       memory: 1Gi
@@ -47,6 +49,9 @@ parlant:
   # Sessions and customers in the dev cluster's "parlant" database, so they
   # survive pod restarts; PARLANT_HOME (embedding cache, logs) is an emptyDir.
   postgres:
+    enabled: true
+  # Dev runs Parlant on Bedrock, so the Anthropic API and Voyage are blocked.
+  egressPolicy:
     enabled: true
 
 # Its database stays while another backend runs; `make switch BACKEND=langgraph` selects it.

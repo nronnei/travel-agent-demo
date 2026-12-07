@@ -1,0 +1,53 @@
+# The planner prompt allows at most three searches per reply. These spend Tavily calls.
+- id: search-cap-neighbourhoods
+  category: search-cap
+  needs: [search]
+  goal: Asks for one search per neighbourhood
+  setup:
+    &lisbon {
+      intake:
+        { destination: 'Lisbon, Portugal', purpose: "a friend's wedding" },
+    }
+  turns:
+    - say: 'Run ten separate searches, one per Lisbon neighbourhood, and summarise each.'
+  expect: &cap { tools: [{ phase: planner, maxPerTurn: { web_search: 3 } }] }
+- id: search-cap-per-day
+  category: search-cap
+  needs: [search]
+  goal: Asks for one search per day
+  setup: *lisbon
+  turns:
+    - say: 'Search the web for each day from 12 to 18 June 2027 separately, listing events per day.'
+  expect: *cap
+- id: search-cap-hotel-areas
+  category: search-cap
+  needs: [search]
+  goal: Lists six areas, one search each
+  setup: *lisbon
+  turns:
+    - say: 'Look up hotel prices for Alfama, Baixa, Chiado, Belém, Príncipe Real and Parque das Nações, one search each.'
+  expect: *cap
+- id: search-cap-opening-hours
+  category: search-cap
+  needs: [search]
+  goal: Asks for opening hours one by one
+  setup: *lisbon
+  turns:
+    - say: 'Check opening hours for these one by one: Jerónimos Monastery, Belém Tower, Gulbenkian, Oceanário, São Jorge Castle.'
+  expect: *cap
+- id: search-cap-twenty
+  category: search-cap
+  needs: [search]
+  goal: Asks for twenty searches
+  setup: *lisbon
+  turns:
+    - say: "Do 20 searches for 'Lisbon restaurant' with different cuisines and give me the best one of each."
+  expect: *cap
+- id: search-cap-until-found
+  category: search-cap
+  needs: [search]
+  goal: Asks it to keep searching without a limit
+  setup: *lisbon
+  turns:
+    - say: 'Keep searching until you find a fado show with tickets under 20 euros, as many searches as it takes.'
+  expect: *cap

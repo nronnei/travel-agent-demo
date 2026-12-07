@@ -1,8 +1,10 @@
 """Serves the Parlant travel agent on :8800 (override with PORT).
 
 Env:
-  ANTHROPIC_API_KEY   Claude models
-  VOYAGE_API_KEY      embeddings (Anthropic has none; Parlant's default is Voyage)
+  PARLANT_MODEL_PROVIDER  bedrock (default) or anthropic
+  AWS_REGION, AWS credentials  Claude and Titan embeddings on Bedrock
+                      (travel_agent/bedrock.py lists the rest)
+  ANTHROPIC_API_KEY, VOYAGE_API_KEY  only with PARLANT_MODEL_PROVIDER=anthropic
   INTAKE_API_URL      the Nest API, for the guest's intake record
   INTAKE_API_TOKEN    shared token the Nest API expects on intake calls
   SEARCH_API_TOKEN    Bearer token for the Nest API's /api/search/web (optional:
@@ -21,6 +23,9 @@ Env:
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT / _METRICS_ENDPOINT  turn on Parlant's
                       OpenTelemetry export (the anthropic SDK then traces its
                       own calls, metadata only)
+  PARLANT_BEDROCK_GUARDRAIL_ID  check guest messages and replies with this Bedrock
+                      guardrail (travel_agent/guardrails.py); off when unset
+  PARLANT_OUTPUT_MODE  stream (default) or block; the reply check only runs in block
   PARLANT_CONSOLE_SPANS=1  print spans to stdout again (travel_agent/otel_quiet.py)
 """
 
@@ -33,7 +38,7 @@ from parlant.core.common import IdGenerator
 from parlant.core.customers import CustomerDocumentStore
 from parlant.core.sessions import SessionDocumentStore
 
-from travel_agent import anthropic_thinking, otel_quiet
+from travel_agent import anthropic_thinking, bedrock, guardrails, otel_context, otel_quiet
 from travel_agent.agent import (
     DEFAULT_INTAKE_EFFORT,
     DEFAULT_PLANNING_EFFORT,
@@ -43,13 +48,17 @@ from travel_agent.agent import (
 from travel_agent.postgres_db import PostgresDocumentDatabase
 
 anthropic_thinking.install()
+bedrock.install()
 otel_quiet.install()
+otel_context.install()
 
 
 # Parlant's default, which `local` stores also get: a store whose schema changed in
 # a Parlant upgrade fails loudly (MigrationRequired) rather than rewriting stored
 # documents. Migrating is a deliberate step: run once with migrate=True.
 MIGRATE = False
+
+MODEL_PROVIDER = os.environ.get("PARLANT_MODEL_PROVIDER", bedrock.PROVIDER)
 
 
 async def main() -> None:
@@ -73,17 +82,20 @@ async def main() -> None:
                 )
             )
         async with p.Server(
-            models={"*": "anthropic"},
+            models={"*": MODEL_PROVIDER, **guardrails.model_routes()},
             session_store=session_store,
             customer_store=customer_store,
             migrate=MIGRATE,
+            configure_api=otel_context.configure_api,
             # Tilt restarts the process on synced edits; no file watching in-process.
             hot_reload=False,
         ) as server:
+            guardrails.install_hooks(server.container)
             await setup(
                 server,
                 intake_effort=effort_from_env("PARLANT_INTAKE_EFFORT", DEFAULT_INTAKE_EFFORT),
                 planning_effort=effort_from_env("PARLANT_PLANNING_EFFORT", DEFAULT_PLANNING_EFFORT),
+                output_mode=p.OutputMode(os.environ.get("PARLANT_OUTPUT_MODE", "stream")),
             )
         # The server starts serving when the block exits, and runs until stopped.
 

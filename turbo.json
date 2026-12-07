@@ -32,6 +32,8 @@
         "VOYAGE_API_KEY",
         "TAVILY_API_KEY",
         "SEARCH_*",
+        "KB_*",
+        "AWS_*",
         "API_PROXY_TARGET",
         "VITE_*",
         "OTEL_*",

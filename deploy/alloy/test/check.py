@@ -19,6 +19,9 @@ expected = {
 }
 got = {}
 providers = {}
+# Series checked by model too, where max() over a service would hide a smaller one.
+by_model = {(TOKENS, "travel-agent-parlant", "input", "amazon.titan-embed-text-v2:0"): 42}
+got_by_model = {}
 # The debug exporter prints each ResourceMetrics block, its metrics, then their data points.
 for block in text.split("ResourceMetrics #")[1:]:
     svc = re.search(r"service\.name: Str\(([^)]+)\)", block)
@@ -31,14 +34,24 @@ for block in text.split("ResourceMetrics #")[1:]:
         for dp in metric.split("NumberDataPoints #")[1:]:
             t = re.search(r"gen_ai\.token\.type: Str\((\w+)\)", dp)
             v = re.search(r"Value: (\d+)", dp)
-            p = re.search(r"gen_ai\.provider\.name: Str\((\w+)\)", dp)
+            p = re.search(r"gen_ai\.provider\.name: Str\(([\w.]+)\)", dp)
+            m = re.search(r"gen_ai\.response\.model: Str\(([^)]+)\)", dp)
             if t and v:
                 key = (name.group(1), svc.group(1), t.group(1))
                 got[key] = max(got.get(key, 0), int(v.group(1)))
                 providers[key] = p.group(1) if p else None
+                if m:
+                    mkey = key + (m.group(1),)
+                    got_by_model[mkey] = max(got_by_model.get(mkey, 0), int(v.group(1)))
 bad = {k: (got.get(k), want) for k, want in expected.items() if got.get(k) != want}
 # Every series is labelled with its provider, Inkeep's included (filled in by the transform).
-bad.update({("provider",) + k: (providers.get(k), "anthropic") for k in expected if providers.get(k) != "anthropic"})
+provider = {"travel-agent-parlant": "aws.bedrock"}
+bad.update({
+    ("provider",) + k: (providers.get(k), provider.get(k[1], "anthropic"))
+    for k in expected
+    if providers.get(k) != provider.get(k[1], "anthropic")
+})
+bad.update({k: (got_by_model.get(k), want) for k, want in by_model.items() if got_by_model.get(k) != want})
 extra = sorted(set(got) - set(expected))
 if bad or extra:
     print("FAIL", {"mismatched": bad, "unexpected": extra, "got": got})

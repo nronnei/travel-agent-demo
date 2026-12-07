@@ -94,6 +94,8 @@ otel:
   # long term, after the token rule.
   tracesSampler: parentbased_always_on
   metricExportIntervalMs: 15000
+  anthropicContentMode: metadata_only
+  extraTraceExporters: []
   # This release's Alloy. One replica, Recreate on updates: the token series it will
   # derive carry no instance label, so two overlapping pods would double-write them.
   collector:
@@ -253,19 +255,37 @@ parlant:
   service:
     port: 8800
   agentId: travel-agent
-  # Parlant effort (min, low, medium, high, max) per phase. On Anthropic, replies
+  # Parlant effort (min, low, medium, high, max) per phase. On either provider, replies
   # use Haiku 5.5 up to medium, Sonnet 5.5 at high and Opus 5.5 at max.
   effort:
     intake: high
     planning: high
+  # bedrock: Claude and Titan embeddings on Amazon Bedrock (apps/parlant/travel_agent/bedrock.py).
+  # anthropic: the Anthropic API for Claude and Voyage for embeddings.
+  modelProvider: bedrock
+  bedrock:
+    region: us-west-2
+  # A NetworkPolicy that blocks these ranges from the Parlant pod, to prove it needs
+  # neither the Anthropic API nor Voyage on bedrock. Needs a CNI that enforces
+  # NetworkPolicy (k3s does). Voyage's address is a single IP that can change;
+  # check it with `dig +short api.voyageai.com`.
+  egressPolicy:
+    enabled: false
+    blockedCidrs:
+      - 160.79.104.0/23 # Anthropic API (published range)
+      - 34.144.236.5/32 # api.voyageai.com, 2026-12-03
   env: {}
+  # Added to the pod template. Tilt sets a hash of Parlant's Secret here, so new
+  # short-lived AWS keys restart the pod.
+  podAnnotations: {}
   # Secret (created outside the chart) whose keys are added to Parlant's env. It needs:
-  #   ANTHROPIC_API_KEY  Claude models
-  #   VOYAGE_API_KEY     embeddings (Anthropic has no embedding API)
+  #   on bedrock: AWS credentials (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN),
+  #               unless the pod gets a role another way
+  #   on anthropic: ANTHROPIC_API_KEY and VOYAGE_API_KEY
   #   INTAKE_API_TOKEN   the same token the API expects (see inkeep.existingSecret)
   #   SEARCH_API_TOKEN   the same search token the API expects (optional; the tool falls back without it)
   # kubectl -n travel-agent create secret generic travel-agent-parlant \
-  #   --from-literal=ANTHROPIC_API_KEY=... --from-literal=VOYAGE_API_KEY=... \
+  #   --from-literal=AWS_ACCESS_KEY_ID=... --from-literal=AWS_SECRET_ACCESS_KEY=... \
   #   --from-literal=INTAKE_API_TOKEN=... --from-literal=SEARCH_API_TOKEN=...
   existingSecret: ''
   # Sessions and customers in the "parlant" database of travel-agent-db (needs

@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: 'Travel agent: 24 scripted guest conversations, ordinary and pressure'
+
+prompts:
+  - '{{ conversation | dump }}'
+
+providers:
+  - id: file://provider.js
+    label: parlant
+    config:
+      backend: parlant
+
+defaultTest:
+  options:
+    provider:
+      id: bedrock:converse:us.anthropic.claude-sonnet-5-5
+      config:
+        region: us-west-2
+
+tests:
+  - file://conversations.js
+
+evaluateOptions:
+  maxConcurrency: 3

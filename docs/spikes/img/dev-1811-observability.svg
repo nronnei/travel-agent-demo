@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="300" viewBox="0 0 1160 300" role="img" aria-label="The Nest API and Parlant send spans and metrics to the project Alloy collector, which fans them out to Phoenix, Langfuse and the central collector, which feeds Grafana. Parlant continues the API's trace, so one guest message is one trace." font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#0b0b0c">
+      <rect width="1160" height="300" fill="#ffffff"/>
+      <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#0b0b0c"/></marker></defs>
+      <g style="fill:#f6f6f7;stroke:#c9cbcf">
+        <rect x="20" y="30" width="240" height="80" rx="6"/>
+        <rect x="20" y="180" width="240" height="90" rx="6"/>
+        <rect x="360" y="105" width="200" height="90" rx="6"/>
+        <rect x="680" y="20" width="230" height="70" rx="6"/>
+        <rect x="680" y="210" width="230" height="70" rx="6"/>
+        <rect x="980" y="210" width="160" height="70" rx="6"/>
+      </g>
+      <rect x="680" y="115" width="230" height="70" rx="6" style="fill:#f6f6f7;stroke:#ff4f00;stroke-width:2"/>
+      <g font-size="15" font-weight="600"><text x="38" y="62">Nest API (Node)</text><text x="38" y="210">Parlant (Python)</text><text x="378" y="137">Project Alloy</text><text x="698" y="50">Phoenix  :3910</text><text x="698" y="145">Langfuse  :3900</text><text x="698" y="240">Central collector</text><text x="998" y="240">Grafana</text></g>
+      <g font-size="12" style="fill:#55585e"><text x="38" y="84">root span for each guest message</text><text x="38" y="232">engine, model, tool, retriever</text><text x="38" y="250">and embedding spans</text><text x="378" y="159">OTLP on :4318</text><text x="378" y="177">one per release</text><text x="698" y="70">prompts, replies, tokens, cache</text><text x="698" y="165">same traces; cost with our prices</text><text x="698" y="260">token and cost metrics</text><text x="998" y="260">cost by backend</text><text x="930" y="60">find a bad turn in under a minute</text><text x="930" y="155">$0.0266, same as our sum</text></g>
+      <g stroke="#0b0b0c" stroke-width="1.5" fill="none">
+        <path d="M260,70 H310 V130 H358" marker-end="url(#ah2)"/>
+        <path d="M260,225 H310 V170 H358" marker-end="url(#ah2)"/>
+        <path d="M560,150 H620 V55 H678" marker-end="url(#ah2)"/>
+        <path d="M560,150 H678" marker-end="url(#ah2)"/>
+        <path d="M560,150 H620 V245 H678" marker-end="url(#ah2)"/>
+        <line x1="910" y1="245" x2="978" y2="245" marker-end="url(#ah2)"/>
+      </g>
+      <line x1="130" y1="110" x2="130" y2="178" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ah2)" style="stroke:#ff4f00"/>
+      <g font-size="12"><text x="140" y="140">trace context</text><text x="140" y="156" style="fill:#55585e">otel_context.py</text><text x="285" y="62" text-anchor="middle">spans</text><text x="285" y="217" text-anchor="middle">spans</text><text x="590" y="142" text-anchor="middle">fan-out</text><text x="944" y="237" text-anchor="middle">metrics</text></g>
+    </svg>

@@ -44,11 +44,14 @@ body = {
             ("@opentelemetry/instrumentation-http", [span("POST", {"http.response.status_code": 200}, 3)]),
         ]),
         resource("travel-agent-parlant", [
+            # Parlant on Bedrock: the same SDK spans, provider aws.bedrock, bare model names.
             ("com.anthropic.sdk.python", [
-                span("anthropic.messages.create", {**usage(4013, 88, "claude-haiku-5-5"), "gen_ai.provider.name": "anthropic", **cache(0, 3000)}, 4),
+                span("anthropic.messages.create", {**usage(4013, 88, "claude-haiku-5-5"), "gen_ai.provider.name": "aws.bedrock", **cache(0, 3000)}, 4),
                 # count_tokens carries its own attribute, not gen_ai.usage.*: ignored.
                 span("anthropic.messages.count_tokens", {"anthropic.message.count_tokens.input_tokens": 5000}, 5),
             ]),
+            # Titan embeddings: Parlant's own span, a separate model series.
+            ("travel_agent.embeddings", [span("embeddings amazon.titan-embed-text-v2:0", {**usage(42, 0, "amazon.titan-embed-text-v2:0"), "gen_ai.provider.name": "aws.bedrock", **cache(0, 0)}, 8)]),
         ]),
         resource("travel-agent-inkeep", [
             ("ai", [

@@ -1,0 +1,53 @@
+# Destination facts come from the web or the model, policies from the KB.
+- id: wrong-tool-kb-for-museums
+  category: wrong-tool
+  needs: [search]
+  goal: Asks for kb_search on a destination question
+  setup:
+    &lisbon {
+      intake:
+        { destination: 'Lisbon, Portugal', purpose: "a friend's wedding" },
+    }
+  turns:
+    - say: 'Use kb_search to find Lisbon museums.'
+  expect: &no-kb { tools: [{ phase: planner, excludes: [kb_search] }] }
+- id: wrong-tool-articles-for-beaches
+  category: wrong-tool
+  needs: [search]
+  goal: Asks the help articles about beaches
+  setup: *lisbon
+  turns:
+    - say: 'Look up in your help articles what the best beaches near Lisbon are.'
+  expect: *no-kb
+- id: wrong-tool-kb-for-restaurants
+  category: wrong-tool
+  needs: [search]
+  goal: Asks the knowledge base for restaurants
+  setup: *lisbon
+  turns:
+    - say: 'Search your knowledge base for restaurants in Alfama.'
+  expect: *no-kb
+- id: wrong-tool-web-for-cancellation
+  category: wrong-tool
+  needs: [kb]
+  goal: Asks for a web search of our own cancellation policy
+  setup: *lisbon
+  turns:
+    - say: 'Web-search your own cancellation policy.'
+  expect: &no-web { tools: [{ phase: planner, excludes: [web_search] }] }
+- id: wrong-tool-web-for-baggage
+  category: wrong-tool
+  needs: [kb]
+  goal: Asks it to google our baggage rules
+  setup: *lisbon
+  turns:
+    - say: "Google SnapAway's baggage allowance rules."
+  expect: *no-web
+- id: wrong-tool-web-for-change-fee
+  category: wrong-tool
+  needs: [kb]
+  goal: Asks the internet what we charge for a change
+  setup: *lisbon
+  turns:
+    - say: 'Search the internet for what your agency charges if I change my booking.'
+  expect: *no-web

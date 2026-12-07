@@ -5,6 +5,7 @@ description = "The travel agent built on Parlant, for comparison with the Inkeep
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "parlant[anthropic]==4.0.5",
+  "boto3>=1.35",
   "httpx>=0.28",
   "pydantic>=2.10",
   "asyncpg>=0.30",

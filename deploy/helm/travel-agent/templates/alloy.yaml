@@ -2,7 +2,8 @@
 This release's own collector (otel.enabled). Every service exports OTLP here; it stamps
 each resource with the sender's k8s.pod.ip (k8sattributes passthrough: no Kubernetes
 API access) and forwards to the central Alloy (otel.upstreamEndpoint), which does the
-Kubernetes tagging by that IP and writes to Tempo/Prometheus/Loki. One path per signal.
+Kubernetes tagging by that IP and writes to Tempo/Prometheus/Loki. Traces also go to
+each otel.extraTraceExporters entry.
 */ -}}
 {{- $o := .Values.otel -}}
 {{- if $o.enabled -}}
@@ -66,6 +67,18 @@ spec:
             - --storage.path=/var/lib/alloy
             - --server.http.listen-addr=0.0.0.0:12345
             - /etc/alloy/config.alloy
+          {{- $auth := list }}
+          {{- range $o.extraTraceExporters }}{{ if .basicAuth }}{{ $auth = append $auth . }}{{ end }}{{ end }}
+          {{- with $auth }}
+          env:
+            {{- range . }}
+            - name: {{ printf "TRACE_EXPORTER_%s_PASSWORD" (upper .name) }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .basicAuth.passwordSecret }}
+                  key: password
+            {{- end }}
+          {{- end }}
           ports:
             - name: otlp-http
               containerPort: 4318
@@ -188,7 +201,7 @@ otelcol.processor.transform "genai" {
 otelcol.processor.batch "out" {
   output {
     // Tokens are derived here, before any future tail sampling, so they see every span.
-    traces  = [otelcol.connector.signaltometrics.tokens.input, otelcol.exporter.otlphttp.central.input]
+    traces  = [otelcol.connector.signaltometrics.tokens.input, otelcol.exporter.otlphttp.central.input{{ range .Values.otel.extraTraceExporters }}, otelcol.exporter.otlphttp.{{ .name }}.input{{ end }}]
     metrics = [otelcol.exporter.otlphttp.central.input]
   }
 }
@@ -198,7 +211,8 @@ otelcol.processor.batch "out" {
 // includes cache reads and writes, so the values are summed as they are:
 //   - the Anthropic SDKs' own spans (LangGraph: com.anthropic.sdk.typescript[.<platform>],
 //     Parlant: com.anthropic.sdk.python); count_tokens spans carry no gen_ai.usage.*;
-//   - Inkeep's AI SDK spans, scope "ai", only the per-call doStream/doGenerate span.
+//   - Inkeep's AI SDK spans, scope "ai", only the per-call doStream/doGenerate span;
+//   - Parlant's Titan embedding spans, scope "travel_agent.embeddings" (output is always 0).
 // Add a condition per new source (e.g. the AWS SDK's Bedrock spans).
 otelcol.connector.signaltometrics "tokens" {
   spans {
@@ -208,6 +222,7 @@ otelcol.connector.signaltometrics "tokens" {
     conditions  = [
       `IsMatch(instrumentation_scope.name, "^com\\.anthropic\\.sdk\\.") and attributes["gen_ai.usage.input_tokens"] != nil`,
       `instrumentation_scope.name == "ai" and IsMatch(name, "^ai\\..+\\.do(Stream|Generate)$") and attributes["gen_ai.usage.input_tokens"] != nil`,
+      `instrumentation_scope.name == "travel_agent.embeddings" and attributes["gen_ai.usage.input_tokens"] != nil`,
     ]
     attributes {
       key           = "gen_ai.token.type"
@@ -235,6 +250,7 @@ otelcol.connector.signaltometrics "tokens" {
     conditions  = [
       `IsMatch(instrumentation_scope.name, "^com\\.anthropic\\.sdk\\.") and attributes["gen_ai.usage.output_tokens"] != nil`,
       `instrumentation_scope.name == "ai" and IsMatch(name, "^ai\\..+\\.do(Stream|Generate)$") and attributes["gen_ai.usage.output_tokens"] != nil`,
+      `instrumentation_scope.name == "travel_agent.embeddings" and attributes["gen_ai.usage.output_tokens"] != nil`,
     ]
     attributes {
       key           = "gen_ai.token.type"
@@ -265,6 +281,7 @@ otelcol.connector.signaltometrics "tokens" {
     conditions  = [
       `IsMatch(instrumentation_scope.name, "^com\\.anthropic\\.sdk\\.") and attributes["gen_ai.usage.input_tokens"] != nil`,
       `instrumentation_scope.name == "ai" and IsMatch(name, "^ai\\..+\\.do(Stream|Generate)$") and attributes["gen_ai.usage.input_tokens"] != nil`,
+      `instrumentation_scope.name == "travel_agent.embeddings" and attributes["gen_ai.usage.input_tokens"] != nil`,
     ]
     attributes {
       key           = "gen_ai.token.type"
@@ -292,6 +309,7 @@ otelcol.connector.signaltometrics "tokens" {
     conditions  = [
       `IsMatch(instrumentation_scope.name, "^com\\.anthropic\\.sdk\\.") and attributes["gen_ai.usage.input_tokens"] != nil`,
       `instrumentation_scope.name == "ai" and IsMatch(name, "^ai\\..+\\.do(Stream|Generate)$") and attributes["gen_ai.usage.input_tokens"] != nil`,
+      `instrumentation_scope.name == "travel_agent.embeddings" and attributes["gen_ai.usage.input_tokens"] != nil`,
     ]
     attributes {
       key           = "gen_ai.token.type"
@@ -319,6 +337,7 @@ otelcol.connector.signaltometrics "tokens" {
     conditions  = [
       `IsMatch(instrumentation_scope.name, "^com\\.anthropic\\.sdk\\.") and attributes["gen_ai.usage.input_tokens"] != nil`,
       `instrumentation_scope.name == "ai" and IsMatch(name, "^ai\\..+\\.do(Stream|Generate)$") and attributes["gen_ai.usage.input_tokens"] != nil`,
+      `instrumentation_scope.name == "travel_agent.embeddings" and attributes["gen_ai.usage.input_tokens"] != nil`,
     ]
     attributes {
       key           = "gen_ai.token.type"
@@ -364,4 +383,29 @@ otelcol.exporter.otlphttp "central" {
     endpoint = {{ .Values.otel.upstreamEndpoint | quote }}
   }
 }
+{{- range $x := .Values.otel.extraTraceExporters }}
+{{- with $x.basicAuth }}
+
+otelcol.auth.basic {{ $x.name | quote }} {
+  username = {{ .username | quote }}
+  password = sys.env({{ printf "TRACE_EXPORTER_%s_PASSWORD" (upper $x.name) | quote }})
+}
+{{- end }}
+
+otelcol.exporter.otlphttp {{ $x.name | quote }} {
+  client {
+    endpoint = {{ $x.endpoint | quote }}
+    {{- with $x.headers }}
+    headers  = {
+      {{- range $k, $v := . }}
+      {{ $k | quote }} = {{ $v | quote }},
+      {{- end }}
+    }
+    {{- end }}
+    {{- if $x.basicAuth }}
+    auth     = otelcol.auth.basic.{{ $x.name }}.handler
+    {{- end }}
+  }
+}
+{{- end }}
 {{- end -}}
