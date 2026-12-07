@@ -10,7 +10,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from parlant.core.common import DefaultBaseModel
 from parlant.core.loggers import Logger
-from parlant.core.meter import Meter
+from parlant.core.meter import Meter, NullCounter
 from parlant.core.nlp.model_routing import ModelCapability
 from parlant.core.tracer import Tracer
 from parlant.core.usage_reporter import UsageReporter
@@ -208,3 +208,70 @@ class _LoaderRecorder:
 class _Meter:
     def create_duration_histogram(self, **kwargs):
         return None
+
+
+class _SchemaRefusingMessages:
+    def __init__(self):
+        self.requests = []
+
+    async def create(self, **kwargs):
+        self.requests.append(kwargs)
+        if "format" in kwargs.get("output_config", {}):
+            return _Response("refusal", "")
+        return _Response("end_turn", '{"text": "hi"}')
+
+
+class _Response:
+    def __init__(self, stop_reason, text):
+        self.stop_reason = stop_reason
+        self.content = [_TextBlock(text)] if text else []
+        self.usage = _Usage()
+
+
+class _TextBlock:
+    type = "text"
+
+    def __init__(self, text):
+        self.text = text
+
+
+class _Usage:
+    input_tokens = 10
+    output_tokens = 5
+    cache_read_input_tokens = 0
+    cache_creation_input_tokens = 0
+
+
+class _Client:
+    def __init__(self):
+        self.messages = _SchemaRefusingMessages()
+
+
+class _Logger:
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+
+class _CountingMeter(_Meter):
+    def create_counter(self, **kwargs):
+        return NullCounter()
+
+
+async def test_schematic_generator_drops_the_schema_when_a_schema_call_is_refused():
+    client = _Client()
+    generator = bedrock.BedrockSchematicGenerator[_Answer](
+        client=client,
+        model_name="claude-sonnet-5-5",
+        logger=_Logger(),
+        tracer=None,
+        meter=_CountingMeter(),
+        usage_reporter=None,
+    )
+
+    first = await generator._do_generate("Say hi as JSON.")
+    second = await generator._do_generate("Say hi as JSON.")
+
+    assert first.content.text == "hi"
+    assert second.content.text == "hi"
+    formats = ["format" in r.get("output_config", {}) for r in client.messages.requests]
+    assert formats == [True, False, False]

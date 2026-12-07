@@ -39,6 +39,7 @@ from opentelemetry import trace
 from parlant.adapters.nlp.anthropic_service import (
     _ANTHROPIC_MAX_RETRIES,
     _ANTHROPIC_TIMEOUT,
+    AnthropicNoJSONError,
     AnthropicReactGenerator,
     RoutedAnthropicSchematicGenerator,
     _anthropic_schematic_default,
@@ -55,7 +56,7 @@ from parlant.core.loggers import Logger
 from parlant.core.meter import Meter
 from parlant.core.nlp.common import UsageInfo
 from parlant.core.nlp.embedding import BaseEmbedder, EmbeddingResult
-from parlant.core.nlp.generation import T
+from parlant.core.nlp.generation import SchematicGenerationResult, T
 from parlant.core.nlp.model_routing import (
     ModelCapability,
     ModelConfig,
@@ -182,6 +183,31 @@ class BedrockSchematicGenerator(RoutedAnthropicSchematicGenerator[T]):
     @override
     def tokenizer(self) -> EstimatingTokenizer:
         return self._estimating_tokenizer
+
+    @override
+    async def _do_generate(
+        self,
+        prompt: Any,
+        hints: Mapping[str, Any] = {},
+    ) -> SchematicGenerationResult[T]:
+        """Drops the JSON schema for this generator when a schema call returns no JSON.
+
+        Since 2026-12-07 Sonnet 5.5 on Bedrock refuses some of Parlant's start-up
+        rule-indexing prompts (stop reason `refusal`, no output) when a schema is
+        attached, and answers the same prompt without one. Parlant already parses
+        free-text JSON for models that reject schemas, so this uses that path.
+        """
+        try:
+            return await super()._do_generate(prompt, hints)
+        except AnthropicNoJSONError:
+            if self._structured_outputs_supported is False:
+                raise
+            self.logger.warning(
+                f"{self.model_name} returned no JSON for {self.schema.__name__} with a "
+                "schema; retrying, and continuing, without one."
+            )
+            self._structured_outputs_supported = False
+            return await super()._do_generate(prompt, hints)
 
 
 class BedrockReactGenerator(AnthropicReactGenerator):
